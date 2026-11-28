@@ -23,7 +23,11 @@ type PushResult struct {
 // Pusher sends FCM pushes. Defined here so tests inject a fake and never touch
 // Firebase. Implementations must shard tokens into batches of <= FCMBatch.
 type Pusher interface {
+	// Multicast sends one message per token across all batches (bounded
+	// concurrency), returning per-batch sent counts and dead tokens.
 	Multicast(ctx context.Context, batches []PushBatch) ([]PushResult, error)
+	// Topic broadcasts one message to a subscribed-topic fanout.
+	Topic(ctx context.Context, topic, title, body string, data map[string]string) error
 }
 
 // DeadTokens collects every token a Pusher reported as permanently invalid so

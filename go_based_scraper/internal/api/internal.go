@@ -14,6 +14,7 @@ import (
 	"os"
 	"time"
 
+	"confnotifier/internal/notify"
 	"confnotifier/internal/store"
 )
 
@@ -79,7 +80,7 @@ func (s *Server) handleScraperRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := digestBody(r.Context(), s.pool, "morning")
-	sent, dead := s.fcm.multicast(r.Context(), tokens, "Call4Paper", body,
+	sent, dead := notify.SendMulticast(r.Context(), s.pusher, tokens, "Call4Paper", body,
 		map[string]string{"type": "daily_digest", "screen": "calendar"})
 	pruneDeadTokens(r.Context(), s.pool, dead)
 	if sent > 0 {
@@ -110,7 +111,7 @@ func (s *Server) handleNotifyDigest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := digestBody(r.Context(), s.pool, timeOfDay)
-	if err := s.fcm.sendTopic(r.Context(), "Call4Paper", body,
+	if err := s.pusher.Topic(r.Context(), s.notifyCfg.broadcastTopic, "Call4Paper", body,
 		map[string]string{"type": "reminder", "screen": "upcoming"}); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"detail": "FCM send failed"})
 		return
@@ -135,7 +136,7 @@ func (s *Server) handleNotifyDaily(w http.ResponseWriter, r *http.Request) {
 	}
 	results := map[string]any{"ok": true}
 	body := digestBody(r.Context(), s.pool, "morning")
-	if err := s.fcm.sendTopic(r.Context(), "Call4Paper", body,
+	if err := s.pusher.Topic(r.Context(), s.notifyCfg.broadcastTopic, "Call4Paper", body,
 		map[string]string{"type": "daily_digest", "screen": "upcoming"}); err != nil {
 		msg := err.Error()
 		if len(msg) > 200 {

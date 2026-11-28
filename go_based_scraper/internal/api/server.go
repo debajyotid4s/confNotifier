@@ -4,10 +4,12 @@ package api
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
+	"confnotifier/internal/notify"
 	"confnotifier/internal/store"
 )
 
@@ -23,18 +25,23 @@ type Server struct {
 	pool      *store.Pool
 	jwt       *jwtManager
 	limiter   *RateLimiter
-	fcm       *FCMClient
+	pusher    notify.Pusher
 	notifyCfg notifyConfig
 }
 
 // notifyConfig holds the internal-notification settings.
 type notifyConfig struct {
 	broadcastTopic string
-	fcmBatch       int
 }
 
 // NewServer builds a server over an existing DB pool.
 func NewServer(p *store.Pool) *Server {
+	var pusher notify.Pusher
+	if p2, err := notify.NewFCMPusher(); err != nil {
+		log.Printf("fcm pusher init: %v (push notifications disabled)", err)
+	} else {
+		pusher = p2
+	}
 	return &Server{
 		pool: p,
 		jwt:  newJWTManager(),
@@ -42,8 +49,8 @@ func NewServer(p *store.Pool) *Server {
 			envInt("PUBLIC_RATE_LIMIT", 60),
 			time.Duration(envInt("PUBLIC_RATE_WINDOW", 60))*time.Second,
 		),
-		fcm:       newFCMClient(),
-		notifyCfg: notifyConfig{broadcastTopic: "all_users", fcmBatch: 500},
+		pusher:    pusher,
+		notifyCfg: notifyConfig{broadcastTopic: "all_users"},
 	}
 }
 

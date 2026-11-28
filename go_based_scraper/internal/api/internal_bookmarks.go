@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"confnotifier/internal/notify"
 	"confnotifier/internal/store"
 )
 
@@ -189,7 +190,7 @@ func (s *Server) doNotifyBookmarks(ctx context.Context, r *http.Request) map[str
 			tokens = append(tokens, t)
 		}
 		body, data := alertBody(alertsByUser[uid])
-		uSent, dead := s.fcm.multicast(ctx, tokens, "Call4Paper", body, data)
+		uSent, dead := notify.SendMulticast(ctx, s.pusher, tokens, "Call4Paper", body, data)
 		sent += uSent
 		deadTokens = append(deadTokens, dead...)
 		if uSent > 0 {

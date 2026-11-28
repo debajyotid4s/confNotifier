@@ -49,8 +49,8 @@ func (m *marker) set(key string) {
 
 var markers = &marker{marks: make(map[string]time.Time)}
 
-// ensureFirebase reports whether an FCM client is configured.
-func (s *Server) ensureFirebase() bool { return s.fcm != nil }
+// ensureFirebase reports whether an FCM pusher is configured.
+func (s *Server) ensureFirebase() bool { return s.pusher != nil }
 
 // allDeviceTokens returns every non-null FCM token.
 func allDeviceTokens(ctx context.Context, p *store.Pool) ([]string, error) {

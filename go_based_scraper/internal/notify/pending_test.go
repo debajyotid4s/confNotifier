@@ -145,3 +145,8 @@ type pusherFunc func(context.Context, []PushBatch) ([]PushResult, error)
 func (f pusherFunc) Multicast(ctx context.Context, b []PushBatch) ([]PushResult, error) {
 	return f(ctx, b)
 }
+
+// Topic is a no-op for the Multicast-only fake; Topic tests use a dedicated fake.
+func (f pusherFunc) Topic(ctx context.Context, topic, title, body string, data map[string]string) error {
+	return nil
+}
