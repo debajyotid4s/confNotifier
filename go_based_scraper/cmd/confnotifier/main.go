@@ -11,24 +11,22 @@
 //	verify                       Run deadline verification only
 //	remind                       Send daily reminders
 //	notify <action>              Send notifications (digest, bookmarks, daily)
-//	healthcheck                  Start the health-check server
+//	healthcheck                  One-shot probe of the running API /health
 package main
 
 import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"confnotifier/internal/api"
 	"confnotifier/internal/config"
 	"confnotifier/internal/discovery"
 	"confnotifier/internal/extract"
-	"confnotifier/internal/health"
 	"confnotifier/internal/notify"
 	"confnotifier/internal/pipeline"
 	"confnotifier/internal/store"
@@ -65,28 +63,52 @@ func main() {
 	}
 }
 
+// runHealthcheck is a one-shot liveness probe for the container HEALTHCHECK.
+// It GETs the running API's /health endpoint once and exits 0 on HTTP 200,
+// non-zero otherwise, so Docker reports the container healthy only while the
+// API actually responds (it never starts a second server on the same port).
+// The target is configurable via HEALTHCHECK_URL (default
+// http://localhost:PORT/health, PORT defaulting to 8080).
 func runHealthcheck() {
+	url := healthcheckURL()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := probeHealth(ctx, url); err != nil {
+		log.Fatalf("healthcheck: %v", err)
+	}
+	log.Printf("healthcheck: %s ok", url)
+}
+
+// healthcheckURL resolves the probe target, honoring HEALTHCHECK_URL and
+// falling back to http://localhost:PORT/health (PORT default 8080).
+func healthcheckURL() string {
+	if url := os.Getenv("HEALTHCHECK_URL"); url != "" {
+		return url
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
-	srv := health.New(":" + port)
-	log.Printf("health server starting on :%s", port)
+	return "http://localhost:" + port + "/health"
+}
 
-	// Graceful shutdown on SIGTERM/SIGINT.
-	go func() {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
-		<-sig
-		log.Println("shutting down health server...")
-		if err := srv.Shutdown(); err != nil {
-			log.Fatalf("shutdown error: %v", err)
-		}
-	}()
-
-	if err := srv.Start(); err != nil {
-		log.Fatalf("server error: %v", err)
+// probeHealth performs one GET against url and returns nil only on HTTP 200,
+// so a non-zero exit (via runHealthcheck's log.Fatalf) marks the container
+// unhealthy. It never starts a server.
+func probeHealth(ctx context.Context, url string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
 	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("probe %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s returned %d", url, resp.StatusCode)
+	}
+	return nil
 }
 
 func runAPI() {
@@ -121,6 +143,33 @@ func (n telegramNotifier) SendPlain(ctx context.Context, text string) (int, erro
 	return n.t.SendPlain(ctx, text)
 }
 
+// leaseRefreshInterval is how often a running scrape refreshes its job lease.
+// It is well under jobLeaseTTL (15m) so a long scrape never ages out its lease,
+// yet frequent enough that a crashed instance's lease is reclaimed promptly.
+const leaseRefreshInterval = 5 * time.Minute
+
+// leaseHeartbeat refreshes the scrape job lease on a fixed cadence until the run
+// ends (ctx cancelled or leaseStop closed), so a scrape that runs up to the
+// two-hour job timeout never ages out its 15-minute lease and gets stolen by a
+// second instance. A refresh is a no-op once the lease is released, so the
+// goroutine is safe to outlive the release.
+func leaseHeartbeat(ctx context.Context, p *store.Pool, jobName, owner string, stop <-chan struct{}) {
+	ticker := time.NewTicker(leaseRefreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-stop:
+			return
+		case <-ticker.C:
+			if err := store.RefreshJobLease(ctx, p, jobName, owner); err != nil {
+				log.Printf("refresh scrape job lease: %v", err)
+			}
+		}
+	}
+}
+
 func runScrape() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -135,22 +184,28 @@ func runScrape() error {
 	}
 
 	// Single-instance execution guard: only one scrape may hold the 'scrape'
-	// lock at a time. If another deployment or worker already holds it, exit
-	// cleanly — cancel-in-progress is false, so we never run concurrently.
-	holder := store.RunHolderToken()
-	acquired, err := store.AcquireRunLock(ctx, p, "scrape", holder)
+	// job lease at a time. If another deployment or worker already holds it,
+	// exit cleanly — cancel-in-progress is false, so we never run concurrently.
+	// The lease is renewable: a heartbeat goroutine refreshes it on a cadence
+	// well under the TTL so a scrape that runs up to the two-hour job timeout
+	// never ages out and gets its lease stolen by a second instance.
+	holder := store.JobHolderToken()
+	acquired, err := store.AcquireJobLease(ctx, p, "scrape", holder)
 	if err != nil {
-		log.Fatalf("run lock: %v", err)
+		log.Fatalf("job lease: %v", err)
 	}
 	if !acquired {
-		log.Println("another scrape run holds the 'scrape' lock — exiting")
+		log.Println("another scrape run holds the 'scrape' lease — exiting")
 		os.Exit(0)
 	}
+	leaseStop := make(chan struct{})
 	defer func() {
-		if err := store.ReleaseRunLock(ctx, p, "scrape", holder); err != nil {
-			log.Printf("release run lock: %v", err)
+		if err := store.ReleaseJobLease(ctx, p, "scrape", holder); err != nil {
+			log.Printf("release scrape job lease: %v", err)
 		}
 	}()
+	defer close(leaseStop)
+	go leaseHeartbeat(ctx, p, "scrape", holder, leaseStop)
 
 	client := extract.NewClient(extract.ClientConfig{
 		BaseURL:  cfg.OpenAIBaseURL,
@@ -191,6 +246,24 @@ func runVerify() {
 	if err != nil {
 		log.Fatalf("db pool: %v", err)
 	}
+
+	// Single-instance guard: only one deadline_verification run at a time. The
+	// verifier is short, so no heartbeat is needed — the 15-minute lease covers
+	// the run, and a crashed holder's lease auto-reclaims on the next run.
+	holder := store.JobHolderToken()
+	acquired, err := store.AcquireJobLease(ctx, p, "deadline_verification", holder)
+	if err != nil {
+		log.Fatalf("job lease: %v", err)
+	}
+	if !acquired {
+		log.Println("another deadline_verification run holds the lease — exiting")
+		os.Exit(0)
+	}
+	defer func() {
+		if err := store.ReleaseJobLease(ctx, p, "deadline_verification", holder); err != nil {
+			log.Printf("release deadline_verification job lease: %v", err)
+		}
+	}()
 
 	client := extract.NewClient(extract.ClientConfig{
 		BaseURL:  cfg.OpenAIBaseURL,
