@@ -1,28 +1,20 @@
-// Firebase ID token verification without the firebase-admin SDK.
+// Firebase ID token verification built on the official Firebase Admin SDK.
 //
-// Firebase signs ID tokens RS256 with the project's service-account key. The
-// matching public certificate is published at the x509 metadata endpoint keyed
-// by the service account email, so we fetch it, verify the signature, and read
-// the claims. This mirrors firebase_admin.auth.verify_id_token's server-side
-// checks (signature, expiry, audience) without the heavy SDK.
+// The SDK verifies the signature against the securetoken x509 certificate
+// endpoint (keyed by the reserved securetoken service account, not the
+// project's service-account email), and enforces the issuer
+// (https://securetoken.google.com/<pid>), audience (project ID), expiry and
+// issued-at claims. We layer two extra checks on top that the SDK does not:
+// the token must carry an `auth_time` claim (a real sign-in event) and a
+// non-empty `uid`. This replaces the previous hand-rolled verifier, which
+// fetched certificates by service-account email and only checked signature,
+// audience and expiry.
 package api
 
 import (
 	"context"
-	"crypto"
-	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
 	"net/http"
-	"strings"
-	"time"
 )
-
-// x509MetadataURL returns the Google x509 certificate endpoint for an email.
-func x509MetadataURL(email string) string {
-	return "https://www.googleapis.com/robot/v1/metadata/x509/" + email
-}
 
 // firebaseInvalid is a rejected/invalid Firebase token (401).
 var firebaseInvalid = &apiError{http.StatusUnauthorized, "Invalid Firebase token"}
@@ -33,120 +25,42 @@ var firebaseUnavailable = &apiError{http.StatusServiceUnavailable, "Firebase ver
 // verifyFirebaseIDToken verifies a Firebase ID token and returns its uid, email,
 // and email-verified flag.
 func verifyFirebaseIDToken(ctx context.Context, token string) (uid, email string, verified bool, apiErr *apiError) {
-	parts := strings.SplitN(token, ".", 3)
-	if len(parts) != 3 {
-		return "", "", false, firebaseInvalid
-	}
-
-	headerJSON, err := base64URLDecode(parts[0])
-	if err != nil {
-		return "", "", false, firebaseInvalid
-	}
-	var header struct {
-		Kid string `json:"kid"`
-		Alg string `json:"alg"`
-	}
-	if err := json.Unmarshal(headerJSON, &header); err != nil {
-		return "", "", false, firebaseInvalid
-	}
-	if strings.EqualFold(header.Alg, "RS256") == false {
-		return "", "", false, firebaseInvalid
-	}
-
-	acctEmail, audience := firebaseConfig()
-	certs, err := fetchX509Certs(ctx, acctEmail)
+	app, err := newFirebaseApp()
 	if err != nil {
 		return "", "", false, firebaseUnavailable
 	}
-	certPEM, ok := certs[header.Kid]
-	if !ok {
-		return "", "", false, firebaseInvalid
+	client, err := app.Auth(ctx)
+	if err != nil {
+		return "", "", false, firebaseUnavailable
 	}
-	der, err := pemDER(certPEM)
+	tok, err := client.VerifyIDToken(ctx, token)
 	if err != nil {
 		return "", "", false, firebaseInvalid
 	}
-	cert, err := parseCert(der)
-	if err != nil {
+	// A real Firebase ID token always carries auth_time (the sign-in instant).
+	// Its absence indicates a forged or non-ID token.
+	if tok.AuthTime == 0 {
 		return "", "", false, firebaseInvalid
 	}
-	pub, ok := cert.PublicKey.(*rsa.PublicKey)
-	if !ok {
+	if tok.UID == "" {
 		return "", "", false, firebaseInvalid
 	}
-
-	sig, err := base64URLDecode(parts[2])
-	if err != nil {
-		return "", "", false, firebaseInvalid
-	}
-	hash := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, hash[:], sig); err != nil {
-		return "", "", false, firebaseInvalid
-	}
-
-	payloadJSON, err := base64URLDecode(parts[1])
-	if err != nil {
-		return "", "", false, firebaseInvalid
-	}
-	var claims struct {
-		Sub           string `json:"sub"`
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"email_verified"`
-		Aud           string `json:"aud"`
-		Exp           int64  `json:"exp"`
-	}
-	if err := json.Unmarshal(payloadJSON, &claims); err != nil {
-		return "", "", false, firebaseInvalid
-	}
-	if time.Now().Unix() >= claims.Exp {
-		return "", "", false, firebaseInvalid
-	}
-	if audience != "" && claims.Aud != audience {
-		return "", "", false, firebaseInvalid
-	}
-
-	return claims.Sub, claims.Email, claims.EmailVerified, nil
+	email = claimString(tok.Claims, "email")
+	verified = claimBool(tok.Claims, "email_verified")
+	return tok.UID, email, verified, nil
 }
 
-// firebaseConfig returns the service account email (for the x509 endpoint) and
-// the expected audience, read from the service-account JSON and env.
-func firebaseConfig() (email, audience string) {
-	audience = getenvDefault("FIREBASE_AUDIENCE", "")
-	raw := getenvDefault("FIREBASE_SERVICE_ACCOUNT_JSON", getenvDefault("FIREBASE_SERVICE_ACCOUNT_JSON_B64", ""))
-	if raw == "" {
-		if b, err := readFile("/etc/secrets/firebase.json"); err == nil {
-			raw = string(b)
-		}
+// claimString reads a string claim, returning "" when absent or wrong-typed.
+func claimString(claims map[string]any, key string) string {
+	v, ok := claims[key].(string)
+	if !ok {
+		return ""
 	}
-	if strings.HasPrefix(raw, "{") {
-		var acct fcmAccount
-		if err := json.Unmarshal([]byte(raw), &acct); err == nil {
-			email = acct.ClientEmail
-		}
-	}
-	return email, audience
+	return v
 }
 
-// fetchX509Certs retrieves the {kid: PEM} certificate map for an email.
-func fetchX509Certs(ctx context.Context, email string) (map[string]string, error) {
-	if email == "" {
-		return nil, fmt.Errorf("no service account email configured")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, x509MetadataURL(email), nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("x509 metadata: %d", resp.StatusCode)
-	}
-	var certs map[string]string
-	if err := json.NewDecoder(resp.Body).Decode(&certs); err != nil {
-		return nil, err
-	}
-	return certs, nil
+// claimBool reads a boolean claim, returning false when absent or wrong-typed.
+func claimBool(claims map[string]any, key string) bool {
+	v, ok := claims[key].(bool)
+	return ok && v
 }

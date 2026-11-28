@@ -122,11 +122,40 @@ func verifyGoogleIDToken(ctx context.Context, raw, audience string) (sub, email 
 	if err != nil {
 		return "", "", errGoogle
 	}
-	if audience != "" && !claimContains(p.Audience, audience) {
-		return "", "", errGoogle
-	}
-	if p.ExpiresAt.Time.Before(time.Now()) {
-		return "", "", errGoogle
+	if e := checkIDTokenClaims(p, audience); e != nil {
+		return "", "", e
 	}
 	return p.Subject, p.Email, nil
+}
+
+// checkIDTokenClaims validates the audience, issuer and expiry of a decoded RS256
+// ID token. It is pure (no network) so the gates can be tested offline.
+func checkIDTokenClaims(p *idTokenClaims, audience string) *apiError {
+	if audience != "" && !claimContains(p.Audience, audience) {
+		return errGoogle
+	}
+	if !isGoogleIssuer(p.Issuer) {
+		return errGoogle
+	}
+	if p.ExpiresAt.Time.Before(time.Now()) {
+		return errGoogle
+	}
+	return nil
+}
+
+// googleIssuers are the accepted `iss` values for a Google ID token. Google
+// rotates between the base accounts host and the o/oauth22 host; either is valid.
+var googleIssuers = []string{
+	"https://accounts.google.com",
+	"https://accounts.google.com/o/oauth22",
+}
+
+// isGoogleIssuer reports whether iss is a Google ID-token issuer.
+func isGoogleIssuer(iss string) bool {
+	for _, u := range googleIssuers {
+		if u == iss {
+			return true
+		}
+	}
+	return false
 }

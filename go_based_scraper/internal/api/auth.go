@@ -4,7 +4,6 @@ package api
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -88,26 +87,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // verifyGoogle verifies a Google ID token and returns its subject and email.
-// GOOGLE_AUTH_DISABLE==1 opts into a dev-only trust-the-token bypass (refused in
-// production), matching the Python reference.
+// The dev bypass (GOOGLE_AUTH_DISABLE) has been removed: every token is
+// server-side verified (signature, issuer, audience, expiry) in production and
+// development alike.
 func (s *Server) verifyGoogle(ctx context.Context, token string) (sub, email string, err *apiError) {
-	if getenvDefault("GOOGLE_AUTH_DISABLE", "") == "1" {
-		env := getenvDefault("ENV", getenvDefault("RENDER_ENV", "development"))
-		if env == "production" {
-			return "", "", &apiError{http.StatusServiceUnavailable, "GOOGLE_AUTH_DISABLE not allowed in production"}
-		}
-		var claims struct {
-			Sub   string `json:"sub"`
-			Email string `json:"email"`
-		}
-		if uerr := json.Unmarshal([]byte(token), &claims); uerr != nil {
-			return "", "", &apiError{http.StatusBadRequest, "Invalid dev token"}
-		}
-		if claims.Sub == "" || claims.Email == "" {
-			return "", "", &apiError{http.StatusBadRequest, "Google token missing sub/email"}
-		}
-		return claims.Sub, claims.Email, nil
-	}
 	audience := getenvDefault("WEB_CLIENT_ID", getenvDefault("GOOGLE_CLIENT_ID", ""))
 	if audience == "" {
 		return "", "", &apiError{http.StatusServiceUnavailable, "Google sign-in is not configured"}

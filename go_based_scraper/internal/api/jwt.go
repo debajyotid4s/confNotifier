@@ -60,7 +60,9 @@ func (m *jwtManager) decode(token string) (*payload, error) {
 		TV    int    `json:"tv"`
 	}{}
 	_, err := jwt.ParseWithClaims(token, &p, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+		// Require exactly HS256, not just any HMAC family member (HS384/HS512).
+		method, ok := t.Method.(*jwt.SigningMethodHMAC)
+		if !ok || method != jwt.SigningMethodHS256 {
 			return nil, errBadAlg
 		}
 		return m.secret, nil
