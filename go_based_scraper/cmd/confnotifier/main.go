@@ -10,6 +10,7 @@
 //	scrape [--dry-run]           Run the scraper pipeline
 //	verify                       Run deadline verification only
 //	remind                       Send daily reminders
+//	notify-worker                Run the durable outbox delivery worker
 //	notify <action>              Send notifications (digest, bookmarks, daily)
 //	healthcheck                  One-shot probe of the running API /health
 package main
@@ -20,7 +21,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"confnotifier/internal/api"
@@ -56,6 +59,8 @@ func main() {
 		runVerify()
 	case "remind":
 		runRemind()
+	case "notify-worker":
+		runNotifyWorker()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown subcommand: %s\n", os.Args[1])
 		printUsage()
@@ -285,6 +290,68 @@ func runVerify() {
 
 func runRemind() {
 	log.Printf("daily reminders not yet implemented in Go migration")
+}
+
+// notifyWorkerPoll bounds how often the delivery worker drains the outbox: a
+// shorter poll lowers delivery latency for a queued push but hits the DB more.
+const notifyWorkerPoll = 5 * time.Second
+
+// runNotifyWorker runs the durable notification delivery worker. Producers only
+// enqueue rows in the outbox; this process claims each due row and sends it via
+// FCM, recording the outcome (delivered, retried with backoff, or dead-lettered
+// on a permanent failure). It holds a single-instance 'notify_worker' job lease
+// so only one worker delivers at a time, reconciles rows a crashed worker left
+// stuck in 'delivering', then pumps until interrupted by SIGINT/SIGTERM.
+func runNotifyWorker() {
+	if _, err := config.Load(); err != nil {
+		log.Fatalf("config error: %v", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	p, err := store.NewPool(ctx)
+	if err != nil {
+		log.Fatalf("db pool: %v", err)
+	}
+
+	pusher, err := notify.NewFCMPusher()
+	if err != nil {
+		log.Fatalf("fcm pusher: %v", err)
+	}
+	if pusher == nil {
+		log.Fatal("fcm pusher not configured: set FIREBASE_SERVICE_ACCOUNT_JSON (the delivery worker must be able to send)")
+	}
+
+	// Single-instance guard: only one worker delivers at a time. A 15-minute
+	// lease covers any crash window; no heartbeat is needed since the loop is
+	// long-running and the process is kept alive by the supervisor.
+	holder := store.JobHolderToken()
+	acquired, err := store.AcquireJobLease(ctx, p, "notify_worker", holder)
+	if err != nil {
+		log.Fatalf("job lease: %v", err)
+	}
+	if !acquired {
+		log.Println("another notify_worker holds the lease — exiting")
+		os.Exit(0)
+	}
+	defer func() {
+		if err := store.ReleaseJobLease(ctx, p, "notify_worker", holder); err != nil {
+			log.Printf("release notify_worker lease: %v", err)
+		}
+	}()
+
+	d := notify.NewDispatcher(p, pusher, notifyWorkerPoll, nil, log.Default())
+	if n, rerr := d.Reconcile(ctx); rerr != nil {
+		log.Printf("reconcile stale deliveries: %v", rerr)
+	} else if n > 0 {
+		log.Printf("reconciled %d stuck delivery(ies)", n)
+	}
+
+	log.Println("notify_worker: started")
+	if err := d.Run(ctx); err != nil {
+		log.Printf("notify_worker: %v", err)
+	}
+	log.Println("notify_worker: stopped")
 }
 
 // loadDotEnv reads ./config/.env and exports each key=value pair. It is a

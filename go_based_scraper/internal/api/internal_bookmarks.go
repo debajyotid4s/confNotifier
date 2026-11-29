@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"time"
 
-	"confnotifier/internal/notify"
 	"confnotifier/internal/store"
 )
 
@@ -152,22 +151,18 @@ func (s *Server) doNotifyBookmarks(ctx context.Context, r *http.Request) map[str
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
 	if len(rows) == 0 {
-		return map[string]any{"ok": true, "targets": 0, "sent": 0, "logged": 0, "message": "No approaching or changed deadlines"}
-	}
-	if !s.ensureFirebase() {
-		return map[string]any{"ok": true, "targets": len(rows), "sent": 0, "logged": 0, "message": "FCM not configured"}
+		return map[string]any{"ok": true, "targets": 0, "enqueued": 0, "logged": 0, "message": "No approaching or changed deadlines"}
 	}
 
-	// Group device tokens and unique alerts per user.
-	tokensByUser := map[string]map[string]bool{}
+	// Group the unique alerts per user; each target device becomes its own outbox
+	// row, all carrying that user's alert copy. The worker delivers and prunes
+	// dead tokens — the producer never touches Firebase.
 	alertsByUser := map[string][]Alert{}
 	seenByUser := map[string]map[string]bool{}
 	for _, row := range rows {
-		if tokensByUser[row.UserID] == nil {
-			tokensByUser[row.UserID] = map[string]bool{}
+		if seenByUser[row.UserID] == nil {
 			seenByUser[row.UserID] = map[string]bool{}
 		}
-		tokensByUser[row.UserID][row.FCMToken] = true
 		key := alertKey(row)
 		if !seenByUser[row.UserID][key] {
 			seenByUser[row.UserID][key] = true
@@ -181,29 +176,29 @@ func (s *Server) doNotifyBookmarks(ctx context.Context, r *http.Request) map[str
 		}
 	}
 
-	sent := 0
-	delivered := map[string]bool{}
-	var deadTokens []string
-	for uid, tokenSet := range tokensByUser {
-		tokens := make([]string, 0, len(tokenSet))
-		for t := range tokenSet {
-			tokens = append(tokens, t)
-		}
-		body, data := alertBody(alertsByUser[uid])
-		uSent, dead := notify.SendMulticast(ctx, s.pusher, tokens, "Call4Paper", body, data)
-		sent += uSent
-		deadTokens = append(deadTokens, dead...)
-		if uSent > 0 {
-			delivered[uid] = true
-		}
+	// Precompute the copy+payload once per user (a user may own several devices).
+	type copyData struct {
+		body string
+		data map[string]string
+	}
+	bodyByUser := make(map[string]copyData, len(alertsByUser))
+	for uid, alerts := range alertsByUser {
+		b, d := alertBody(alerts)
+		bodyByUser[uid] = copyData{b, d}
 	}
 
-	logged := recordDelivered(ctx, s.pool, delivered, rows)
-	pruneDeadTokens(ctx, s.pool, deadTokens)
-	if sent > 0 {
+	enqueued := 0
+	for _, row := range rows {
+		cd := bodyByUser[row.UserID]
+		enqueuePush(ctx, s.pool, "bookmarks", cd.body, row.FCMToken, "", cd.data)
+		enqueued++
+	}
+
+	logged := recordDelivered(ctx, s.pool, rows)
+	if enqueued > 0 {
 		markers.set(marker)
 	}
-	return map[string]any{"ok": true, "targets": len(rows), "sent": sent, "logged": logged}
+	return map[string]any{"ok": true, "targets": len(rows), "enqueued": enqueued, "logged": logged}
 }
 
 // alertKey identifies a unique alert for per-user de-duplication.

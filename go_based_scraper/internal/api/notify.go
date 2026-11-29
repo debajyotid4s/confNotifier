@@ -7,7 +7,6 @@ package api
 import (
 	"context"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,9 +48,6 @@ func (m *marker) set(key string) {
 
 var markers = &marker{marks: make(map[string]time.Time)}
 
-// ensureFirebase reports whether an FCM pusher is configured.
-func (s *Server) ensureFirebase() bool { return s.pusher != nil }
-
 // allDeviceTokens returns every non-null FCM token.
 func allDeviceTokens(ctx context.Context, p *store.Pool) ([]string, error) {
 	rows, err := p.Query(ctx, "SELECT fcm_token FROM device_tokens WHERE fcm_token IS NOT NULL")
@@ -68,19 +64,6 @@ func allDeviceTokens(ctx context.Context, p *store.Pool) ([]string, error) {
 		tokens = append(tokens, t)
 	}
 	return tokens, nil
-}
-
-// pruneDeadTokens deletes tokens FCM reported as permanently invalid.
-func pruneDeadTokens(ctx context.Context, p *store.Pool, dead []string) int {
-	if len(dead) == 0 {
-		return 0
-	}
-	res, err := p.Exec(ctx, "DELETE FROM device_tokens WHERE fcm_token = ANY($1)", dead)
-	if err != nil {
-		log.Printf("prune dead tokens failed: %v", err)
-		return 0
-	}
-	return int(res.RowsAffected())
 }
 
 // deadlineSample is one (title, nearest deadline) row for digest copy.

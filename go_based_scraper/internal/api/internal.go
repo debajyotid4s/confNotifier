@@ -10,13 +10,45 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"log"
 	"net/http"
 	"os"
 	"time"
 
-	"confnotifier/internal/notify"
 	"confnotifier/internal/store"
 )
+
+// strPtr returns &s, or nil when s is empty. The outbox takes *string targets
+// so a nil target means "not a device-token push" (a topic push) and vice versa.
+func strPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// enqueuePush records one durable outbox row for the notify-worker to deliver
+// via FCM. Exactly one of deviceToken/topic must be set. The enqueue never
+// touches Firebase: the worker claims the row, sends it, and records the
+// outcome (delivered, retried with backoff, or dead-lettered). This is why the
+// producer here reports enqueued counts, not FCM delivery counts.
+func enqueuePush(ctx context.Context, p *store.Pool, kind, body, deviceToken, topic string, data map[string]string) {
+	var dataJSON *string
+	if len(data) > 0 {
+		b, err := json.Marshal(data)
+		if err != nil {
+			log.Printf("enqueue outbox (%s): marshal data: %v", kind, err)
+			return
+		}
+		s := string(b)
+		dataJSON = &s
+	}
+	if _, err := store.EnqueueOutbox(ctx, p, kind, body,
+		strPtr(deviceToken), strPtr(topic), strPtr("Call4Paper"), dataJSON, nil); err != nil {
+		log.Printf("enqueue outbox (%s): %v", kind, err)
+	}
+}
 
 const (
 	internalRateLimit  = 10
@@ -57,8 +89,8 @@ func internalDetailed(r *http.Request) bool { return internalAuthorized(r) }
 func (s *Server) handleScraperRun(w http.ResponseWriter, r *http.Request) {
 	if markers.already("notify:scraper-run:last", time.Duration(hourSeconds)*time.Second) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "devices": 0, "sent": 0,
-			"message": "Rate limited — caches invalidated",
+			"ok": true, "devices": 0, "enqueued": 0,
+			"message": "Rate limited — digest enqueued",
 		})
 		return
 	}
@@ -69,25 +101,18 @@ func (s *Server) handleScraperRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(tokens) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "devices": 0, "sent": 0, "message": "No devices",
-		})
-		return
-	}
-	if !s.ensureFirebase() {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "devices": len(tokens), "sent": 0, "message": "FCM not configured",
+			"ok": true, "devices": 0, "enqueued": 0, "message": "No devices",
 		})
 		return
 	}
 	body := digestBody(r.Context(), s.pool, "morning")
-	sent, dead := notify.SendMulticast(r.Context(), s.pusher, tokens, "Call4Paper", body,
-		map[string]string{"type": "daily_digest", "screen": "calendar"})
-	pruneDeadTokens(r.Context(), s.pool, dead)
-	if sent > 0 {
-		markers.set("notify:scraper-run:last")
+	for _, tok := range tokens {
+		enqueuePush(r.Context(), s.pool, "digest", body, tok, "",
+			map[string]string{"type": "daily_digest", "screen": "calendar"})
 	}
+	markers.set("notify:scraper-run:last")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "devices": len(tokens), "sent": sent, "message": body,
+		"ok": true, "devices": len(tokens), "enqueued": len(tokens), "message": body,
 	})
 }
 
@@ -106,16 +131,9 @@ func (s *Server) handleNotifyDigest(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": false, "message": "Already sent today"})
 		return
 	}
-	if !s.ensureFirebase() {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": false, "message": "FCM not configured"})
-		return
-	}
 	body := digestBody(r.Context(), s.pool, timeOfDay)
-	if err := s.pusher.Topic(r.Context(), s.notifyCfg.broadcastTopic, "Call4Paper", body,
-		map[string]string{"type": "reminder", "screen": "upcoming"}); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"detail": "FCM send failed"})
-		return
-	}
+	enqueuePush(r.Context(), s.pool, "digest", body, "", s.notifyCfg.broadcastTopic,
+		map[string]string{"type": "reminder", "screen": "upcoming"})
 	markers.set(marker)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "sent": true, "topic": s.notifyCfg.broadcastTopic, "body": body,
@@ -130,41 +148,30 @@ func (s *Server) handleNotifyDaily(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": false, "message": "Already sent today"})
 		return
 	}
-	if !s.ensureFirebase() {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": false, "message": "FCM not configured"})
-		return
-	}
 	results := map[string]any{"ok": true}
 	body := digestBody(r.Context(), s.pool, "morning")
-	if err := s.pusher.Topic(r.Context(), s.notifyCfg.broadcastTopic, "Call4Paper", body,
-		map[string]string{"type": "daily_digest", "screen": "upcoming"}); err != nil {
-		msg := err.Error()
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
-		results["broadcast"] = map[string]any{"sent": false, "error": msg}
-	} else {
-		results["broadcast"] = map[string]any{"sent": true, "body": body}
-	}
+	enqueuePush(r.Context(), s.pool, "digest", body, "", s.notifyCfg.broadcastTopic,
+		map[string]string{"type": "daily_digest", "screen": "upcoming"})
+	results["broadcast"] = map[string]any{"sent": true, "body": body}
 	results["bookmarks"] = s.doNotifyBookmarks(r.Context(), r)
 	markers.set(marker)
 	writeJSON(w, http.StatusOK, results)
 }
 
-// record marks delivered alerts so they are not repeated, returning the count
-// persisted. A 'changed' alert supersedes a pending 'approaching' row.
-func recordDelivered(ctx context.Context, p *store.Pool, delivered map[string]bool, rows []bookmarkTargetRow) int {
+// record marks enqueued alerts so they are not re-targeted on the next pass,
+// returning the count persisted. Because the producer now enqueues every target
+// (the worker delivers), every target row is logged for dedup. A 'changed' alert
+// supersedes a pending 'approaching' row.
+func recordDelivered(ctx context.Context, p *store.Pool, rows []bookmarkTargetRow) int {
 	entries := make([]store.NotificationEntry, 0, len(rows))
 	for _, row := range rows {
-		if delivered[row.UserID] {
-			entries = append(entries, store.NotificationEntry{
-				UserID:       row.UserID,
-				ConferenceID: row.ConferenceID,
-				DeadlineType: row.DeadlineType,
-				DeadlineDate: row.DeadlineDate,
-				Reason:       row.Reason,
-			})
-		}
+		entries = append(entries, store.NotificationEntry{
+			UserID:       row.UserID,
+			ConferenceID: row.ConferenceID,
+			DeadlineType: row.DeadlineType,
+			DeadlineDate: row.DeadlineDate,
+			Reason:       row.Reason,
+		})
 	}
 	if _, err := store.RecordNotifications(ctx, p, entries); err != nil {
 		return 0

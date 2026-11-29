@@ -4,12 +4,10 @@ package api
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"time"
 
-	"confnotifier/internal/notify"
 	"confnotifier/internal/store"
 )
 
@@ -25,7 +23,6 @@ type Server struct {
 	pool      *store.Pool
 	jwt       *jwtManager
 	limiter   *RateLimiter
-	pusher    notify.Pusher
 	notifyCfg notifyConfig
 }
 
@@ -34,14 +31,10 @@ type notifyConfig struct {
 	broadcastTopic string
 }
 
-// NewServer builds a server over an existing DB pool.
+// NewServer builds a server over an existing DB pool. Push notifications are
+// produced asynchronously through the outbox (see the /internal/notify-*
+// endpoints), so the API process needs no FCM pusher of its own.
 func NewServer(p *store.Pool) *Server {
-	var pusher notify.Pusher
-	if p2, err := notify.NewFCMPusher(); err != nil {
-		log.Printf("fcm pusher init: %v (push notifications disabled)", err)
-	} else {
-		pusher = p2
-	}
 	return &Server{
 		pool: p,
 		jwt:  newJWTManager(),
@@ -49,7 +42,6 @@ func NewServer(p *store.Pool) *Server {
 			envInt("PUBLIC_RATE_LIMIT", 60),
 			time.Duration(envInt("PUBLIC_RATE_WINDOW", 60))*time.Second,
 		),
-		pusher:    pusher,
 		notifyCfg: notifyConfig{broadcastTopic: "all_users"},
 	}
 }

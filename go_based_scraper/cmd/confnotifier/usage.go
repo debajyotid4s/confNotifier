@@ -13,6 +13,7 @@ Subcommands:
   scrape [--dry-run]           Run the scraper pipeline
   verify                       Run deadline verification only
   remind                       Send daily reminders
+  notify-worker                Run the durable outbox delivery worker
   notify <action>              Send notifications
   healthcheck                  Start the health-check server`
 
