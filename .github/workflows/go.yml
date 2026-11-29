@@ -1,0 +1,97 @@
+name: Go CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "go_based_scraper/**"
+  pull_request:
+    paths:
+      - "go_based_scraper/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: conftest_go
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    # Integration tests read TEST_DATABASE_URL (to decide whether to run) and
+    # DATABASE_URL (the pool actually connects with). Both point at the service
+    # DB, which the schema step below populates.
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/conftest_go
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/conftest_go
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: true
+          cache-dependency-path: go_based_scraper/go.sum
+
+      # The Go integration tests assume the canonical schema is already applied
+      # (they do not self-schema). Roles are cluster-wide; tables land in the
+      # conftest_go DB the service created. schema_base.sql is PG16/PG19-safe
+      # (role creation is a DO-block, tables use IF NOT EXISTS).
+      - name: Apply canonical schema
+        run: |
+          set -e
+          export PGPASSWORD=postgres
+          psql -h localhost -U postgres -d conftest_go -v ON_ERROR_STOP=1 -q -f db/schema_base.sql
+
+      - name: Format check
+        working-directory: go_based_scraper
+        run: test -z "$(gofmt -l .)"
+
+      - name: Vet
+        working-directory: go_based_scraper
+        run: go vet ./...
+
+      # Unit tests (no DB). The browser-render tests skip cleanly when no Chrome
+      # binary is present on the runner, so this stays green without a browser.
+      - name: Unit + race-detector tests
+        working-directory: go_based_scraper
+        run: go test -race -count=1 -timeout=120s ./...
+
+      # PostgreSQL-backed integration tests. They share one DB and one package's
+      # drain helper wipes the whole outbox, so packages MUST run sequentially
+      # (-p 1); run concurrently they step on each other's rows. The discovery
+      # sweep integration test does real homepage scanning and is network-flaky,
+      # so only its network-free dry-run (crt.sh mock only) is gated here.
+      - name: Integration tests (sequential, Postgres-backed)
+        working-directory: go_based_scraper
+        run: |
+          set -e
+          go test -race -tags integration -p 1 -count=1 -timeout=120s \
+            ./internal/store/ ./internal/notify/ ./internal/api/
+          go test -race -tags integration -p 1 -count=1 -timeout=60s \
+            -run 'TestDiscoverDryRunWritesNothing' ./internal/discovery/
+
+      - name: Vuln check
+        working-directory: go_based_scraper
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+      - name: Build
+        working-directory: go_based_scraper
+        run: CGO_ENABLED=0 go build ./...

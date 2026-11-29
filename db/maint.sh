@@ -83,8 +83,10 @@ cmd_backup() {
     local file="${1:-backup.sql}"
     section "Backing up to $file"
     # Roles are cluster-wide and already created by the schema; --no-roles keeps
-    # the dump to this one database (schema + data + grants).
-    pg_dump -d "$DATABASE_URL" -f "$file" >/dev/null
+    # the dump to this one database (schema + data + grants). Without it, the
+    # dump emits CREATE ROLE, which fails on restore ("role already exists")
+    # because the roles were created by the schema in an earlier gate.
+    pg_dump -d "$DATABASE_URL" --no-roles -f "$file" >/dev/null
     echo "wrote $file"
 }
 

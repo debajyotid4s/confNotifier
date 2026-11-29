@@ -118,3 +118,10 @@ config/special_sources.json
 config/specials.json
 
 # ML data collection — code is versioned, dataset lives in Neon (ml_* tables)
+
+# Markdown docs, except README (kept and versioned)
+*.md
+!README.md
+
+# Go build artifacts
+go_based_scraper/verify

@@ -2,11 +2,17 @@ module confnotifier
 
 go 1.26.0
 
+// Toolchain pinned to go1.26.11 (the latest 1.26.x release): the net/net/http
+// stdlib advisories (GO-2026-4971, GO-2026-4918, GO-2026-5026, ...) are all
+// fixed there, so govulncheck stays green. Go auto-downloads this toolchain if
+// the installed one is older.
+toolchain go1.26.11
+
 require (
 	firebase.google.com/go v3.13.0+incompatible
 	github.com/chromedp/cdproto v0.160.4
 	github.com/chromedp/chromedp v0.23.1
-	github.com/golang-jwt/jwt/v5 v5.2.1
+	github.com/golang-jwt/jwt/v5 v5.2.2
 	github.com/jackc/pgx/v5 v5.13.0
 	google.golang.org/api v0.317.0
 )
