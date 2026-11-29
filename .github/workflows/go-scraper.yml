@@ -1,9 +1,13 @@
 name: Go Scraper
 
-# Dispatch-only: runs on demand (GitHub UI -> Actions -> "Run workflow"), never
-# on a schedule. There is no `schedule:` block, so this workflow never fires on
-# a cron. Manual runs only take effect once this file is on the default branch.
+# Scheduled production sweep. Matches the Python scraper cadence (5x daily at
+# 00/06/12/16/18 UTC) so this Go workflow is a direct, drop-in replacement.
+# Each run has a 120-min timeout: a full crt.sh sweep at RPM 30 takes ~65-70
+# minutes, so the old 60-min budget cancelled the run before it finished.
+# Manual runs also remain available (workflow_dispatch).
 on:
+  schedule:
+    - cron: "0 0,6,12,16,18 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -33,12 +37,15 @@ jobs:
 
       # docker/build-push-action caches the image layers; Chromium and the go
       # module layer rebuild only when they actually change.
-      - name: Build and push image
+      - name: Build image
         uses: docker/build-push-action@v6
         with:
           context: ./go_based_scraper
           file: go_based_scraper/Dockerfile.api
           push: false
+          # Load the built image into the local Docker daemon so the next step's
+          # `docker run` can launch it directly (no registry push needed).
+          load: true
           tags: confnotifier:go
           cache-from: type=gha
           cache-to: type=gha,mode=max

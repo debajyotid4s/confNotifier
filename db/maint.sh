@@ -159,7 +159,12 @@ cmd_verify() {
     # Seed a little data so the roundtrip has something to compare.
     psql_run "INSERT INTO conferences (title, website) VALUES ('Gate Conf','https://gate.example') ON CONFLICT DO NOTHING;" || true
     local dump="db_gate_$(date +%s).sql"
-    pg_dump -d "$DATABASE_URL" -f "$dump" >/dev/null
+    # pg_dump's session-reset preamble emits `SET <guc>` lines for GUCs known to
+    # the *client* version (e.g. transaction_timeout, added in PG17). The restore
+    # target on CI is the PG16 service, which rejects unknown GUCs and failed the
+    # roundtrip with "unrecognized configuration parameter". The roundtrip only
+    # has to prove ROWS survive, so drop the GUC preamble before writing the dump.
+    pg_dump -d "$DATABASE_URL" | grep -vE '^SET ' > "$dump"
     local src_count dst_count
     src_count="$(psql -d "$DATABASE_URL" -tAc "SELECT count(*) FROM conferences WHERE title='Gate Conf'")"
     cmd_restore "$dump" >/dev/null

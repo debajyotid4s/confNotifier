@@ -289,7 +289,35 @@ func runVerify() {
 }
 
 func runRemind() {
-	log.Printf("daily reminders not yet implemented in Go migration")
+	// The daily digest needs only the database and a Telegram channel — no LLM,
+	// JWT, or notify secrets. Fail fast (exit 1) if any is missing, matching the
+	// Python send_reminders shim, which requires the same three variables.
+	for _, key := range []string{"DATABASE_URL", "TELEGRAM_BOT_TOKEN"} {
+		if strings.TrimSpace(os.Getenv(key)) == "" {
+			log.Fatalf("missing required env var: %s", key)
+		}
+	}
+	if os.Getenv("TELEGRAM_CHANNEL_ID") == "" && os.Getenv("TELEGRAM_CHANNEL_LINK") == "" {
+		log.Fatalf("missing TELEGRAM_CHANNEL_ID or TELEGRAM_CHANNEL_LINK")
+	}
+	ctx := context.Background()
+	p, err := store.NewPool(ctx)
+	if err != nil {
+		log.Fatalf("db pool: %v", err)
+	}
+	sent, err := notify.SendReminders(ctx, p, notify.NewHTTPTelegram(), time.Now())
+	if err != nil {
+		log.Fatalf("remind: %v", err)
+	}
+	if sent == 0 {
+		log.Println("no upcoming deadlines in the reminder window — skipping digest")
+		return
+	}
+	kind := "ies"
+	if sent == 1 {
+		kind = "y"
+	}
+	log.Printf("remind: complete, digest sent for %d deadline entr%s", sent, kind)
 }
 
 // notifyWorkerPoll bounds how often the delivery worker drains the outbox: a
@@ -372,7 +400,13 @@ func loadDotEnv() {
 					key := trimSpace(line[:i])
 					val := trimSpace(line[i+1:])
 					val = stripQuotes(val)
-					os.Setenv(key, val)
+					// .env is a local-dev convenience: it only supplies a default
+					// for a variable that is not already set. Real environment
+					// variables (docker run -e, CI, production secrets) always win,
+					// so a committed placeholder can never override a real value.
+					if os.Getenv(key) == "" {
+						os.Setenv(key, val)
+					}
 					break
 				}
 			}

@@ -1,9 +1,12 @@
 package notify
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
+
+	"confnotifier/internal/store"
 )
 
 const (
@@ -130,4 +133,43 @@ func earlierEntry(a, b reminderEntry) bool {
 		return a.deadline.Before(b.deadline)
 	}
 	return a.website < b.website
+}
+
+// plainPoster is the subset of *HTTPTelegram SendReminders depends on, so the
+// digest sender can be tested against a fake without hitting Telegram.
+type plainPoster interface {
+	SendPlain(ctx context.Context, text string) (int, error)
+}
+
+// RenderDigest converts loaded reminder rows into the UPCOMING DEADLINES digest
+// message. It is pure (no I/O) so the rendering can be tested without a database.
+func RenderDigest(rows []store.ReminderRow, now time.Time) string {
+	entries := make([]reminderEntry, 0, len(rows))
+	for _, r := range rows {
+		entries = append(entries, reminderEntry{
+			deadline: r.Deadline,
+			website:  r.Website,
+			title:    r.Title,
+			previous: r.Previous,
+		})
+	}
+	return renderReminders(entries, now)
+}
+
+// SendReminders loads the upcoming-deadline digest, renders it, and posts it to
+// the channel via tg. It returns the number of deadline entries digesting; 0
+// means nothing was due (a clean no-op, not an error), matching the Python
+// send_reminders shim, which skips the digest when the window is empty.
+func SendReminders(ctx context.Context, p *store.Pool, tg plainPoster, now time.Time) (int, error) {
+	rows, err := store.LoadReminderRows(ctx, p)
+	if err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	if _, err := tg.SendPlain(ctx, RenderDigest(rows, now)); err != nil {
+		return len(rows), err
+	}
+	return len(rows), nil
 }
