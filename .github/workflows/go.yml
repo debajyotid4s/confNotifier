@@ -5,9 +5,11 @@ on:
     branches: [main]
     paths:
       - "go_based_scraper/**"
+      - "db/schema_base.sql"
   pull_request:
     paths:
       - "go_based_scraper/**"
+      - "db/schema_base.sql"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

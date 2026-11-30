@@ -25,6 +25,7 @@ func TestRunMetaFromEnvCommitSHA(t *testing.T) {
 
 func TestRunMetaFromEnvGitCommitFallback(t *testing.T) {
 	t.Setenv("GIT_COMMIT", "def456")
+	t.Setenv("GITHUB_RUN_ID", "")
 	// No COMMIT_SHA, no GITHUB_RUN_ID -> GIT_COMMIT fallback, manual trigger.
 	m := RunMetaFromEnv(false)
 	if m.CommitSHA != "def456" {
