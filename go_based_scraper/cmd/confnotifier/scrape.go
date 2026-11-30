@@ -1,0 +1,122 @@
+package main
+
+import (
+	"confnotifier/internal/config"
+	"confnotifier/internal/discovery"
+	"confnotifier/internal/extract"
+	"confnotifier/internal/notify"
+	"confnotifier/internal/pipeline"
+	"confnotifier/internal/store"
+	"context"
+	"log"
+	"os"
+	"time"
+)
+
+// telegramNotifier adapts notify.HTTPTelegram to pipeline.Notifier.
+type telegramNotifier struct{ t *notify.HTTPTelegram }
+
+func (n telegramNotifier) Notify(ctx context.Context, conf map[string]any) (bool, error) {
+	body := notify.BuildConferenceMessage(conf)
+	if _, err := n.t.SendPlain(ctx, body); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (n telegramNotifier) SendPlain(ctx context.Context, text string) (int, error) {
+	return n.t.SendPlain(ctx, text)
+}
+
+// leaseRefreshInterval is how often a running scrape refreshes its job lease.
+// It is well under jobLeaseTTL (15m) so a long scrape never ages out its lease,
+// yet frequent enough that a crashed instance's lease is reclaimed promptly.
+const leaseRefreshInterval = 5 * time.Minute
+
+// leaseHeartbeat refreshes the scrape job lease on a fixed cadence until the run
+// ends (ctx cancelled or leaseStop closed), so a scrape that runs up to the
+// two-hour job timeout never ages out its 15-minute lease and gets stolen by a
+// second instance. A refresh is a no-op once the lease is released, so the
+// goroutine is safe to outlive the release.
+func leaseHeartbeat(ctx context.Context, p *store.Pool, jobName, owner string, stop <-chan struct{}) {
+	ticker := time.NewTicker(leaseRefreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-stop:
+			return
+		case <-ticker.C:
+			if err := store.RefreshJobLease(ctx, p, jobName, owner); err != nil {
+				log.Printf("refresh scrape job lease: %v", err)
+			}
+		}
+	}
+}
+
+func runScrape() error {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config error: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	p, err := store.NewPool(ctx)
+	if err != nil {
+		log.Fatalf("db pool: %v", err)
+	}
+
+	// Single-instance execution guard: only one scrape may hold the 'scrape'
+	// job lease at a time. If another deployment or worker already holds it,
+	// exit cleanly — cancel-in-progress is false, so we never run concurrently.
+	// The lease is renewable: a heartbeat goroutine refreshes it on a cadence
+	// well under the TTL so a scrape that runs up to the two-hour job timeout
+	// never ages out and gets its lease stolen by a second instance.
+	holder := store.JobHolderToken()
+	acquired, err := store.AcquireJobLease(ctx, p, "scrape", holder)
+	if err != nil {
+		log.Fatalf("job lease: %v", err)
+	}
+	if !acquired {
+		log.Println("another scrape run holds the 'scrape' lease — exiting")
+		os.Exit(0)
+	}
+	leaseStop := make(chan struct{})
+	defer func() {
+		if err := store.ReleaseJobLease(ctx, p, "scrape", holder); err != nil {
+			log.Printf("release scrape job lease: %v", err)
+		}
+	}()
+	defer close(leaseStop)
+	go leaseHeartbeat(ctx, p, "scrape", holder, leaseStop)
+
+	client := extract.NewClient(extract.ClientConfig{
+		BaseURL:  cfg.OpenAIBaseURL,
+		APIKey:   cfg.OpenAIKey,
+		RPM:      30,
+		RPD:      1000,
+		Timeout:  30 * time.Second,
+		Attempts: 2,
+	})
+	log.Printf("extraction client: model=%s base=%s", extract.Model, cfg.OpenAIBaseURL)
+
+	tg := notify.NewHTTPTelegram()
+	extractor := extract.NewHTTPExtractor(client)
+	disc := discovery.New(p, log.Default())
+	runner := pipeline.NewRunner(p, client, disc, extractor, telegramNotifier{tg}, log.Default())
+	runner.SetDryRun(hasDryRunFlag(os.Args))
+	result := runner.Run(ctx)
+	if result.Err != nil {
+		// The run did not complete faithfully (a discovery/store failure). The
+		// scraper_runs row already records status='failed'; surface it here too
+		// without leaking the run lock (normal return runs the deferred release).
+		log.Printf("scrape run did not complete faithfully: %v", result.Err)
+		return result.Err
+	}
+	if result.Failed > 0 {
+		log.Printf("scrape run complete: %d failed candidate(s) queued for retry", result.Failed)
+	}
+	return nil
+}
