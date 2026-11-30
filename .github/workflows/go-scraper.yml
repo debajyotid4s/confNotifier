@@ -41,7 +41,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./go_based_scraper
-          file: go_based_scraper/Dockerfile.api
+          file: go_based_scraper/Dockerfile.scraper
           push: false
           # Load the built image into the local Docker daemon so the next step's
           # `docker run` can launch it directly (no registry push needed).

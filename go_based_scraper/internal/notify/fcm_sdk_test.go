@@ -8,15 +8,14 @@ import (
 	"firebase.google.com/go/messaging"
 )
 
-// TestIsPermanentFCMError pins the permanent-vs-transient split: the three
-// "token gone / bad request" codes are permanent (prune the token), the three
-// "try again" codes are transient, and anything else (network error, timeout,
-// nil) is treated as retryable.
+// TestIsPermanentFCMError pins the permanent-vs-transient split: only
+// UNREGISTERED prunes the token (it is gone). INVALID_ARGUMENT (bad payload) and
+// SENDER_ID_MISMATCH (project/credential mismatch) are request/config problems,
+// so they are transient (retry, keep the token); anything else (network error,
+// timeout, nil) is treated as retryable.
 func TestIsPermanentFCMError(t *testing.T) {
 	permanent := []string{
 		"http error status: 400; reason: app instance has been unregistered; code: registration-token-not-registered",
-		"http error status: 400; reason: request contains an invalid argument; code: invalid-argument",
-		"http error status: 400; reason: sender id does not match registration token; code: mismatched-credential",
 	}
 	for _, s := range permanent {
 		if !isPermanentFCMError(errorString(s)) {
@@ -27,6 +26,8 @@ func TestIsPermanentFCMError(t *testing.T) {
 		"http error status: 500; reason: backend servers encountered an unknown internl error; code: internal-error",
 		"http error status: 429; reason: messaging service quota exceeded; code: message-rate-exceeded",
 		"http error status: 503; reason: backend servers are temporarily unavailable; code: server-unavailable",
+		"http error status: 400; reason: request contains an invalid argument; code: invalid-argument",
+		"http error status: 400; reason: sender id does not match registration token; code: mismatched-credential",
 		"context deadline exceeded",
 		"transport closed",
 	}

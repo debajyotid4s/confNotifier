@@ -1,0 +1,41 @@
+# The scheduled Go scraper image.
+#
+# Unlike Dockerfile.api (Distroless, API-only) this image also carries a
+# headless Chrome, because the scraper's most expensive transport tier renders
+# JavaScript-only conference pages that a plain GET cannot read. It is built
+# and run by .github/workflows/go-scraper.yml.
+#
+# Build stage: compile the Go binary.
+FROM golang:1.26-bookworm AS builder
+WORKDIR /app
+COPY . .
+RUN CGO_ENABLED=0 go build -o confnotifier ./cmd/confnotifier
+
+# Final stage: Debian slim + Google Chrome.
+FROM debian:bookworm-slim
+
+# Install Google Chrome (the binary the browser tier discovers at
+# /usr/bin/google-chrome-stable). We fetch the official .deb and let apt resolve
+# all of its shared-library dependencies from Debian's repos, rather than
+# enumerating them by hand (a fragile list that misses libdrm2/libvulkan1, for
+# example). --no-install-recommends keeps the image small.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl gnupg \
+    && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
+    && apt-get install -y --no-install-recommends /tmp/chrome.deb \
+    && rm -f /tmp/chrome.deb \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY --from=builder /app/confnotifier .
+
+# Point the browser tier at the installed Chrome. discoverChrome() also falls
+# back to /usr/bin/google-chrome-stable, but BROWSER_PATH makes it explicit.
+ENV BROWSER_PATH=/usr/bin/google-chrome-stable
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/app/confnotifier", "healthcheck"]
+USER nonroot
+ENTRYPOINT ["/app/confnotifier"]
+CMD ["scrape"]

@@ -27,14 +27,23 @@ import (
 // single batch send in parallel.
 const fcmPushConcurrency = 20
 
-// permanentFCMErrors are FCM error codes whose normalized form means the token
-// is gone or the request is malformed — never worth retrying, so the token is
-// pruned. Matched against the SDK's normalized error text, which embeds these
-// constants (e.g. "registration-token-not-registered" for UNREGISTERED).
+// permanentFCMErrors is the only FCM error code that prunes a token: UNREGISTERED
+// means FCM has confirmed the token is gone, so it is never worth retrying.
+//
+// Everything else is a request or configuration problem, NOT a dead token, so it
+// must be retried rather than pruned:
+//   - INVALID_ARGUMENT  — a malformed message payload (bad data keys, too many
+//     fields, etc.). The token may be perfectly valid.
+//   - SENDER_ID_MISMATCH — a Firebase project/credential mismatch on the sender
+//     side. The token is fine; the request is.
+//
+// Pruning on those two would delete valid registrations, so both are transient.
+// See https://firebase.google.com/docs/fcm/http/v1#errorHandling.
+//
+// Matched against the SDK's normalized error text, which embeds these constants
+// (e.g. "registration-token-not-registered" for UNREGISTERED).
 var permanentFCMErrors = []string{
 	"registration-token-not-registered", // UNREGISTERED
-	"invalid-argument",                  // INVALID_ARGUMENT
-	"mismatched-credential",             // SENDER_ID_MISMATCH
 }
 
 // fcmPusher is the SDK-backed Pusher. The send function is a field so tests can
