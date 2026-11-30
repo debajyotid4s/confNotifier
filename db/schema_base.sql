@@ -438,6 +438,15 @@ GRANT INSERT ON
 GRANT UPDATE ON
     conferences, users, outbox TO notifier;
 
+-- job_leases: the single-instance job locks (scrape, deadline_verification,
+-- notify_worker) must acquire (INSERT ... ON CONFLICT DO UPDATE), refresh
+-- (UPDATE) and release (DELETE) their lease, so these three roles need full
+-- DML. The web/api role only ever reads lease presence, so it keeps SELECT
+-- alone. Idempotent: re-granting is a no-op on re-apply.
+GRANT SELECT, INSERT, UPDATE, DELETE
+    ON TABLE public.job_leases
+    TO scraper, verifier, notifier;
+
 -- Sequences back the SERIAL/BIGSERIAL primary keys. Each role gets the ones its
 -- inserts need (a serial default draws from the sequence on INSERT).
 GRANT USAGE, SELECT ON SEQUENCE
