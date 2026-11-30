@@ -123,7 +123,7 @@ func (cp *CandidateProcessor) Process(ctx context.Context, url string) (string, 
 		cp.logger.Printf("Extraction failed for: %s", url)
 		return url, FailedExtraction
 	}
-	if !result["is_conference"].(bool) {
+	if isConf, ok := result["is_conference"].(bool); !ok || !isConf {
 		cp.logger.Printf("Not a conference: %s", url)
 		return url, NotConference
 	}
