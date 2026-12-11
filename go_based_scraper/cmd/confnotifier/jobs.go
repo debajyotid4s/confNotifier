@@ -26,6 +26,16 @@ func runVerify() {
 		log.Fatalf("db pool: %v", err)
 	}
 
+	// Interval guard: skip when the last run is younger than 8h (matches the
+	// Python _should_run_verification gate). Lookup errors resolve to "run" —
+	// missing a verification is worse than doing one twice.
+	if last, lerr := store.GetTaskLastRun(ctx, p, "deadline_verification"); lerr != nil {
+		log.Printf("deadline_verification: last-run lookup failed (%v) — proceeding", lerr)
+	} else if last != nil && time.Since(*last) < 8*time.Hour {
+		log.Printf("deadline_verification: last ran %.1fh ago (< 8h) — skipping", time.Since(*last).Hours())
+		return
+	}
+
 	// Single-instance guard: only one deadline_verification run at a time. The
 	// verifier is short, so no heartbeat is needed — the 15-minute lease covers
 	// the run, and a crashed holder's lease auto-reclaims on the next run.

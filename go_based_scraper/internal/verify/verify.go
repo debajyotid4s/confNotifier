@@ -162,9 +162,18 @@ type deadlineChange struct {
 // field updates to apply and the moves to announce. Mirrors
 // scraper/verifier/diff._diff_deadlines.
 func diffDeadlines(result extract.ExtractResult, stored map[string]any, website string) ([]deadlineUpdate, []deadlineChange) {
+	swapped := swappedFields(result, stored)
 	var updates []deadlineUpdate
 	var changes []deadlineChange
 	for _, typ := range conf.SubmissionTypes {
+		if swapped[typ] {
+			fmt.Printf("deadline_verification: %s — %s swapped, skipping\n", website, typ)
+			continue
+		}
+		if ok, _ := conf.ValidateDeadlineContext(typ, ctxStr(result[typ+"_deadline_context"])); !ok {
+			fmt.Printf("deadline_verification: %s — %s context mismatch, skipping\n", website, typ)
+			continue
+		}
 		newDate := conf.CoerceDate(result[typ+"_deadline"])
 		if newDate.IsZero() {
 			continue
@@ -211,4 +220,31 @@ func acceptForwardSwap(result extract.ExtractResult, typ string, oldDate time.Ti
 		}
 	}
 	return false
+}
+
+// swappedFields reports deadline types whose fresh value is another type's
+// stored value (abstract<->full_paper reversed). Those are not real moves and
+// must not be applied. Mirrors Python _check_deadline_swap in the verifier.
+func swappedFields(result extract.ExtractResult, stored map[string]any) map[string]bool {
+	newVals := map[string]time.Time{}
+	storedVals := map[string]time.Time{}
+	for _, typ := range conf.SubmissionTypes {
+		newVals[typ] = conf.CoerceDate(result[typ+"_deadline"])
+		if s, ok := stored[typ].(string); ok && s != "" {
+			if t, err := time.Parse("2006-01-02", s); err == nil {
+				storedVals[typ] = t
+			}
+		}
+	}
+	out := map[string]bool{}
+	for _, t := range conf.CheckDeadlineSwap(newVals, storedVals) {
+		out[t] = true
+	}
+	return out
+}
+
+// ctxStr returns a string field, or "" when absent/non-string.
+func ctxStr(v any) string {
+	s, _ := v.(string)
+	return s
 }

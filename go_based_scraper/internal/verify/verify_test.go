@@ -53,20 +53,18 @@ func TestDiffDeadlinesBackwardMoveRejected(t *testing.T) {
 	}
 }
 
-func TestDiffDeadlinesBackwardMoveIsCorrection(t *testing.T) {
-	// Stored abstract was misplaced; the new abstract date matches the stored
-	// full_paper date, so the backward abstract move corrects it.
+func TestDiffDeadlinesTwoWaySwapSkipped(t *testing.T) {
+	// abstract and full_paper traded places (new abstract == stored full_paper,
+	// new full_paper == stored abstract). Python treats this as a suspected
+	// extraction swap and skips both — it must not write guessed dates.
 	result := extract.ExtractResult{
 		"abstract_deadline":   "2027-05-15",
 		"full_paper_deadline": "2027-06-01",
 	}
 	stored := map[string]any{"abstract": "2027-06-01", "full_paper": "2027-05-15"}
 	updates, changes := diffDeadlines(result, stored, "https://x.ac.bd")
-	if len(updates) != 2 {
-		t.Fatalf("expected both fields corrected, got %d: %+v", len(updates), updates)
-	}
-	if len(changes) != 2 {
-		t.Errorf("expected 2 notify changes, got %d", len(changes))
+	if len(updates) != 0 || len(changes) != 0 {
+		t.Fatalf("two-way swap should be skipped, got %d updates, %d changes: %+v", len(updates), len(changes), updates)
 	}
 }
 

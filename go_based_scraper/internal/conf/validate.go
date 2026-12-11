@@ -31,7 +31,7 @@ func ValidateExtraction(conf map[string]any, storedDeadlines map[string]any, now
 			storedVals[t] = CoerceDate(storedDeadlines[t])
 		}
 		if hasAny(newVals) && hasAny(storedVals) {
-			if swapped := checkDeadlineSwap(newVals, storedVals); len(swapped) > 0 {
+			if swapped := CheckDeadlineSwap(newVals, storedVals); len(swapped) > 0 {
 				return Reject(fmt.Sprintf("deadline swap detected for %v", swapped), swapped, false)
 			}
 		}
@@ -39,7 +39,7 @@ func ValidateExtraction(conf map[string]any, storedDeadlines map[string]any, now
 	return Valid()
 }
 
-func checkDeadlineSwap(newVals, storedVals map[string]time.Time) []string {
+func CheckDeadlineSwap(newVals, storedVals map[string]time.Time) []string {
 	var swapped []string
 	for i, t1 := range SubmissionTypes {
 		n1, ok1 := newVals[t1]
