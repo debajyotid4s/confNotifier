@@ -15,8 +15,13 @@ type SaveConferenceResult struct {
 	ConfID      int
 }
 
-// SaveConference inserts or updates one conference.
+// SaveConference inserts or updates one conference. When existingID > 0 the
+// extraction is merged into that row (edition-merge), mirroring Python's
+// _update_conference; otherwise it upserts on (website, date_start).
 func SaveConference(ctx context.Context, p *Pool, conf map[string]any, existingID int) (*SaveConferenceResult, error) {
+	if existingID > 0 {
+		return updateConference(ctx, p, conf, existingID)
+	}
 	website := confStr(conf, "website")
 	dlCols, dlVals := deadlineColumns(conf)
 	allCols := baseColumns()
@@ -51,8 +56,40 @@ func SaveConference(ctx context.Context, p *Pool, conf map[string]any, existingI
 	if confID == 0 {
 		return &SaveConferenceResult{Success: false, WasInserted: false, ConfID: 0}, nil
 	}
-	if existingID > 0 {
-		log.Printf("save_conference: merged duplicate edition into conference id=%d", confID)
-	}
 	return &SaveConferenceResult{Success: true, WasInserted: inserted, ConfID: confID}, nil
+}
+
+// updateConference merges a fresh extraction into the conference row found by
+// edition identity (existingID). Only non-NULL new values overwrite, so a thin
+// re-extraction never erases stored detail. Mirrors Python _update_conference.
+func updateConference(ctx context.Context, p *Pool, conf map[string]any, existingID int) (*SaveConferenceResult, error) {
+	dlCols, dlVals := deadlineColumns(conf)
+	args := make([]any, 0, len(dlVals)+8)
+	setParts := make([]string, 0, len(dlCols)+8)
+	add := func(col string, val any) {
+		args = append(args, val)
+		setParts = append(setParts, fmt.Sprintf("%s = COALESCE($%d, %s)", col, len(args), col))
+	}
+	for i, col := range dlCols {
+		add(col, dlVals[i])
+	}
+	for _, col := range []string{"title", "date_start", "date_end", "city", "organizer", "category", "description"} {
+		add(col, nullIfEmpty(confStr(conf, col)))
+	}
+	setParts = append(setParts, "updated_at = NOW()")
+	args = append(args, existingID)
+	sql := fmt.Sprintf("UPDATE conferences SET %s WHERE id = $%d", strings.Join(setParts, ", "), len(args))
+	if _, err := p.Exec(ctx, sql, args...); err != nil {
+		return nil, fmt.Errorf("merge conference %d: %w", existingID, err)
+	}
+	log.Printf("save_conference: merged duplicate edition into conference id=%d", existingID)
+	return &SaveConferenceResult{Success: true, WasInserted: false, ConfID: existingID}, nil
+}
+
+// nullIfEmpty turns "" into nil so COALESCE keeps the stored value.
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

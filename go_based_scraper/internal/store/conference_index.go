@@ -21,13 +21,14 @@ func LoadConferenceIndex(ctx context.Context, p *Pool) (*ConferenceIndex, error)
 		var website, title any
 		var dateStart any
 		dst := []any{&id, &website, &title, &dateStart}
-		for range DeadlineTypes {
-			dst = append(dst, new(any))
+		dls := make([]any, len(DeadlineTypes))
+		for i := range DeadlineTypes {
+			dst = append(dst, &dls[i])
 		}
 		if err := rows.Scan(dst...); err != nil {
 			return nil, fmt.Errorf("scan index row: %w", err)
 		}
-		ci.Add(id, toString(website), toString(title), toString(dateStart), nil)
+		ci.Add(id, toString(website), toString(title), toString(dateStart), dls)
 	}
 	log.Printf("Loaded dedup index: %d website(s), %d edition(s)",
 		len(ci.ByURL), len(ci.ByEdition))
@@ -48,6 +49,8 @@ func conferenceIndexQuery() string {
 // toString renders a scanned DB value (string, []byte, time.Time) as a string.
 func toString(v any) string {
 	switch t := v.(type) {
+	case nil:
+		return ""
 	case string:
 		return t
 	case []byte:

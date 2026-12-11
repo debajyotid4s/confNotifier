@@ -13,8 +13,8 @@ func baseColumns() []string {
 
 func baseValues(conf map[string]any, website string) []any {
 	return []any{
-		confStr(conf, "title"), confStr(conf, "date_start"),
-		confStr(conf, "date_end"), confStr(conf, "city"),
+		confStr(conf, "title"), nullIfEmpty(confStr(conf, "date_start")),
+		nullIfEmpty(confStr(conf, "date_end")), confStr(conf, "city"),
 		confStr(conf, "country"), website, confStr(conf, "organizer"),
 		confStr(conf, "category"), confStr(conf, "description"),
 		confFloat(conf, "confidence"), confStr(conf, "raw_source"), false,
@@ -60,6 +60,9 @@ func deadlineColumns(conf map[string]any) ([]string, []any) {
 func extractDeadlineDate(v any) any {
 	switch t := v.(type) {
 	case string:
+		if t == "" {
+			return nil
+		}
 		return t
 	case map[string]any:
 		if d, ok := t["date"].(string); ok && d != "" {

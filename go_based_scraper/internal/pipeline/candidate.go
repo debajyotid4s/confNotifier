@@ -141,7 +141,10 @@ func (cp *CandidateProcessor) Process(ctx context.Context, url string) (string, 
 	if reported == "" {
 		reported = url
 	}
-	existingID := 0
+	existingID := cp.index.FindByIdentityArgs(
+		asString(result["title"]), asString(result["date_start"]), reported,
+		toAnySlice(conf.ExtractedDeadlines(result)),
+	)
 	if id := cp.index.FindByUrl(reported); id != 0 {
 		cp.logger.Printf("Duplicate conference (website already saved): %s", url)
 		return url, DuplicateURL

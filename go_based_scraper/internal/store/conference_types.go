@@ -1,6 +1,12 @@
 // Conference types and dedup index.
 package store
 
+import (
+	"time"
+
+	"confnotifier/internal/conf"
+)
+
 // DeadlineTypes are the deadline kinds tracked in the DB.
 var DeadlineTypes = []string{
 	"abstract", "full_paper", "notification_of_acceptance",
@@ -37,9 +43,38 @@ func NewConferenceIndex() *ConferenceIndex {
 
 // Add adds a conference to the index.
 func (ci *ConferenceIndex) Add(id int, website, title, dateStart string, deadlines []any) {
-	ci.ByURL[website] = id
-	key := editionKey(website, title, dateStart)
-	ci.ByEdition[key] = id
+	if website != "" {
+		ci.ByURL[website] = id
+	}
+	if key := confEditionKey(website, title, dateStart, deadlines); key != "" {
+		if _, ok := ci.ByEdition[key]; !ok {
+			ci.ByEdition[key] = id
+		}
+	}
+}
+
+// FindByIdentityArgs returns the existing conference id for this title+edition,
+// or 0. Uses the canonical conf.EditionKey so it matches Python's
+// find_by_identity. Deadlines are parsed so they participate in the year key.
+func (ci *ConferenceIndex) FindByIdentityArgs(title, dateStart, website string, deadlines []any) int {
+	key := confEditionKey(website, title, dateStart, deadlines)
+	if key == "" {
+		return 0
+	}
+	return ci.ByEdition[key]
+}
+
+// confEditionKey builds the canonical edition key from loosely-typed inputs
+// (DB strings / extraction values) so indexing and lookup agree.
+func confEditionKey(website, title, dateStart string, deadlines []any) string {
+	ds := conf.CoerceDate(dateStart)
+	var dls []time.Time
+	for _, d := range deadlines {
+		if t := conf.CoerceDate(d); !t.IsZero() {
+			dls = append(dls, t)
+		}
+	}
+	return conf.EditionKey(title, ds, website, dls)
 }
 
 // Len returns how many conferences are in the dedup index.
