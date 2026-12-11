@@ -51,20 +51,22 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Run scrape
+        env:
+          DRY: ${{ inputs.dry_run }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+          NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET || 'scrape-dummy-jwt-secret' }}
+          PORT: "8080"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TELEGRAM_CHANNEL_LINK: ${{ secrets.TELEGRAM_CHANNEL_LINK }}
         run: |
-          # Dry-run (discovery + extraction only, no DB writes / Telegram posts)
-          # when the input is true; otherwise a full scrape.
-          DRY="${{ inputs.dry_run }}"
           ARGS=""
           if [ "$DRY" = "true" ]; then ARGS="--dry-run"; fi
           docker run --rm \
-            -e DATABASE_URL=${{ secrets.DATABASE_URL }} \
-            -e OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }} \
-            -e OPENAI_BASE_URL=${{ secrets.OPENAI_BASE_URL }} \
-            -e NOTIFY_SECRET=${{ secrets.NOTIFY_SECRET }} \
-            -e JWT_SECRET=${{ secrets.JWT_SECRET || 'scrape-dummy-jwt-secret' }} \
-            -e PORT=8080 \
-            -e TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }} \
-            -e TELEGRAM_CHANNEL_ID=${{ secrets.TELEGRAM_CHANNEL_ID }} \
-            -e TELEGRAM_CHANNEL_LINK=${{ secrets.TELEGRAM_CHANNEL_LINK }} \
+            -e DATABASE_URL -e OPENAI_API_KEY -e OPENAI_BASE_URL \
+            -e NOTIFY_SECRET -e JWT_SECRET -e PORT \
+            -e TELEGRAM_BOT_TOKEN -e TELEGRAM_CHANNEL_ID -e TELEGRAM_CHANNEL_LINK \
             confnotifier:go scrape $ARGS
