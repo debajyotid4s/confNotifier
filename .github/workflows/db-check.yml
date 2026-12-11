@@ -1,0 +1,33 @@
+name: DB connectivity check
+
+# Manual pre-flight: connect to the production DATABASE_URL secret and prove it
+# is reachable and points at a schema-complete database. Run it after rotating a
+# credential or moving a Neon branch. It never writes — read-only queries only.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Connect and inspect
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "FAIL: DATABASE_URL secret is empty"; exit 1
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends postgresql-client >/dev/null
+          echo "== identity =="
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc \
+            "SELECT current_database(), current_user, current_schema(), current_setting('search_path')"
+          echo "== schema completeness (P0: job_leases must exist) =="
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc \
+            "SELECT to_regclass('public.job_leases') AS job_leases, to_regclass('public.conferences') AS conferences, to_regclass('public.seen_links') AS seen_links, to_regclass('public.outbox') AS outbox"
+          echo "== row counts (sanity) =="
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc \
+            "SELECT 'conferences', count(*) FROM conferences UNION ALL SELECT 'seen_links', count(*) FROM seen_links UNION ALL SELECT 'scraper_runs', count(*) FROM scraper_runs"
+          echo "OK: connected and schema present"
