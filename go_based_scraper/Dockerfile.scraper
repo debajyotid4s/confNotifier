@@ -5,10 +5,13 @@
 # JavaScript-only conference pages that a plain GET cannot read. It is built
 # and run by .github/workflows/go-scraper.yml.
 #
-# Build stage: compile the Go binary.
+# Build stage: compile the Go binary. Build context is the repo root so the
+# runtime config/ (sources.json, specials.json) can be copied into the image.
 FROM golang:1.26-bookworm AS builder
-WORKDIR /app
-COPY . .
+WORKDIR /src
+COPY go_based_scraper/go.mod go_based_scraper/go.sum ./
+RUN go mod download
+COPY go_based_scraper/ ./
 RUN CGO_ENABLED=0 go build -o confnotifier ./cmd/confnotifier
 
 # Final stage: Debian slim + Google Chrome.
@@ -27,8 +30,15 @@ RUN apt-get update \
     && rm -f /tmp/chrome.deb \
     && rm -rf /var/lib/apt/lists/*
 
+# Create the non-root user the image drops to (Debian slim, unlike Distroless,
+# has none). uid/gid 65532 matches the Distroless 'nonroot' convention.
+RUN groupadd --gid 65532 nonroot \
+    && useradd --uid 65532 --gid 65532 --create-home --shell /usr/sbin/nologin nonroot
+
 WORKDIR /app
-COPY --from=builder /app/confnotifier .
+COPY --from=builder /src/confnotifier .
+# Discovery reads config/sources.json + specials.json at runtime.
+COPY config ./config
 
 # Point the browser tier at the installed Chrome. discoverChrome() also falls
 # back to /usr/bin/google-chrome-stable, but BROWSER_PATH makes it explicit.

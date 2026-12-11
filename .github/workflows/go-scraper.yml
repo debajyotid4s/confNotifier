@@ -40,7 +40,7 @@ jobs:
       - name: Build image
         uses: docker/build-push-action@v6
         with:
-          context: ./go_based_scraper
+          context: .
           file: go_based_scraper/Dockerfile.scraper
           push: false
           # Load the built image into the local Docker daemon so the next step's
