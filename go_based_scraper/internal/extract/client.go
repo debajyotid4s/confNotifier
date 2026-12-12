@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"confnotifier/internal/limiter"
 )
 
 // transientSignals are substrings that mark an error worth retrying on another
@@ -30,12 +28,11 @@ func isTransient(err error) bool {
 	return false
 }
 
-// Client is a single OpenAI-compatible endpoint + its rate limiter.
+// Client is a single OpenAI-compatible endpoint + its per-key quota pool.
 type Client struct {
 	baseURL   string
-	ring      *keyRing
+	pool      *keyPool
 	http      *http.Client
-	limiter   *limiter.Limiter
 	maxTokens int
 	attempts  int
 	// modelOverride, when non-empty, replaces the package Model const for this
@@ -50,6 +47,7 @@ type ClientConfig struct {
 	APIKeys       []string // optional rotation pool; overrides APIKey when set
 	RPM           int
 	RPD           int
+	TPM           int // per-key tokens per minute; 0 disables token pacing
 	Timeout       time.Duration
 	MaxTokens     int
 	Attempts      int
@@ -76,20 +74,19 @@ func NewClient(cfg ClientConfig) *Client {
 	}
 	return &Client{
 		baseURL:       strings.TrimRight(cfg.BaseURL, "/"),
-		ring:          newKeyRing(keys),
+		pool:          newKeyPool(keys, cfg.RPM, cfg.RPD, cfg.TPM),
 		http:          &http.Client{Timeout: timeout},
-		limiter:       limiter.New(cfg.RPM, cfg.RPD, time.Minute),
 		maxTokens:     maxTokens,
 		attempts:      attempts,
 		modelOverride: cfg.ModelOverride,
 	}
 }
 
-// DailyCount reports requests used today.
-func (c *Client) DailyCount() int { return c.limiter.DailyCount() }
+// DailyCount reports requests used today across all keys.
+func (c *Client) DailyCount() int { return c.pool.dailyCount() }
 
-// DailyExhausted reports whether the daily cap is spent.
-func (c *Client) DailyExhausted() bool { return c.limiter.DailyExhausted() }
+// DailyExhausted reports that no live key has daily budget left.
+func (c *Client) DailyExhausted() bool { return c.pool.allExhausted() }
 
 // chatRequest / chatResponse mirror the OpenAI chat-completions wire shape.
 type chatRequest struct {
@@ -125,32 +122,24 @@ type chatResponse struct {
 
 // Complete sends one structured completion and returns the parsed object.
 //
-// It acquires a limiter slot, POSTs to the OpenAI-compatible endpoint, and
-// repairs the reply. Transient failures retry up to Attempts times; a 401/403
-// retires that key and moves to the next; a 429 waits out the provider's
-// advertised delay on the same key instead of rotating onto a dead key.
+// Each request reserves a slot and a token budget on one specific key, so keys
+// with independent quotas are used in parallel. Transient failures retry up to
+// Attempts times; 401/403 retires that key; 429 waits out the provider's
+// advertised delay and retries.
 func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schemaJSON string) (map[string]any, error) {
-	if err := c.limiter.Acquire(); err != nil {
-		return nil, err
-	}
-	consumed := false
-	defer func() {
-		if !consumed {
-			c.limiter.Release()
-		}
-	}()
-
 	var lastErr error
 	tries := c.attempts
-	if n := c.ring.len(); n > tries {
+	if n := c.pool.len(); n > tries {
 		tries = n
 	}
 	waits := 0
+	tokens := estimateTokens(systemPrompt, userContent, c.maxTokens)
 	for attempt := 1; attempt <= tries; {
-		key, pos, live := c.ring.current()
-		if !live {
-			return nil, errAllKeysRejected
+		slot, pos, err := c.pool.acquire(ctx, tokens)
+		if err != nil {
+			return nil, err
 		}
+		key := slot.key
 		payload := chatRequest{
 			Model:       c.modelOrConst(),
 			Temperature: Temperature,
@@ -171,13 +160,11 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 		}
 		body, err := json.Marshal(payload)
 		if err != nil {
-			c.limiter.Release()
 			return nil, err
 		}
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(), bytes.NewReader(body))
 		if err != nil {
-			c.limiter.Release()
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
@@ -204,7 +191,6 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 			raw := cr.Choices[0].Message.Content
 			parsed, err := RepairJSON(raw)
 			if err == nil {
-				consumed = true
 				return parsed, nil
 			}
 			// Unparseable reply: spend another attempt if one remains.
@@ -216,8 +202,8 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 			return nil, fmt.Errorf("complete: unparseable reply: %w", err)
 		}
 
-		// 429: the key is valid but throttled. Wait the advertised delay and
-		// retry the same key; rotating would land on the dead key.
+		// 429 means our token estimate was low (or another client used the
+		// key). Wait the advertised delay, then let acquire pace the retry.
 		if resp.StatusCode == http.StatusTooManyRequests {
 			if waits < maxRateLimitWaits {
 				waits++
@@ -235,8 +221,8 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 
 		// 401/403: the key itself is bad. Retire it so it is never tried again.
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			c.ring.retire(pos)
-			log.Printf("extract: API key %d/%d rejected (HTTP %d) - disabled", pos+1, c.ring.len(), resp.StatusCode)
+			c.pool.retire(pos)
+			log.Printf("extract: API key %d/%d rejected (HTTP %d) - disabled", pos+1, c.pool.len(), resp.StatusCode)
 			lastErr = fmt.Errorf("complete: HTTP %d: %s", resp.StatusCode, safeTrunc(string(data), 500))
 			continue
 		}

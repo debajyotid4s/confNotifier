@@ -140,6 +140,30 @@ func (l *Limiter) Acquire() error {
 	}
 }
 
+// TryAcquire reserves a slot without blocking. When none is free it returns
+// how long until the oldest in-window request expires, so a caller managing
+// several keys can pick one that is ready instead of sleeping on this one.
+func (l *Limiter) TryAcquire() (time.Duration, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.resetDay()
+	if l.daily >= l.rpd {
+		return 0, false
+	}
+	if l.window > 0 {
+		cutoff := l.now().Add(-l.window)
+		for len(l.hits) > 0 && !l.hits[0].After(cutoff) {
+			l.hits = l.hits[1:]
+		}
+	}
+	if l.rpm == 0 || len(l.hits) < l.rpm {
+		l.hits = append(l.hits, l.now())
+		l.daily++
+		return 0, true
+	}
+	return l.hits[0].Add(l.window).Sub(l.now()), false
+}
+
 // Release returns one RPM slot and one daily count, for a request that failed
 // before consuming quota (e.g. a malformed payload). Best-effort.
 func (l *Limiter) Release() {

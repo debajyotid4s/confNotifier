@@ -59,6 +59,7 @@ func runVerify() {
 		APIKeys:  cfg.OpenAIKeys(),
 		RPM:      30,
 		RPD:      1000,
+		TPM:      extract.DefaultTPM,
 		Timeout:  30 * time.Second,
 		Attempts: 2,
 	})

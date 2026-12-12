@@ -7,6 +7,11 @@ const Model = "openai/gpt-oss-120b"
 // DefaultMaxTokens bounds the response. The schema is small; 2000 is ample headroom.
 const DefaultMaxTokens = 2000
 
+// DefaultTPM is the per-key tokens-per-minute budget for Model on Groq's free
+// tier. It is the binding limit for extraction: requests are large, so the
+// per-minute request cap (30) is never the constraint that matters.
+const DefaultTPM = 8000
+
 // Temperature is pinned to 0 for deterministic extraction.
 const Temperature = 0.0
 

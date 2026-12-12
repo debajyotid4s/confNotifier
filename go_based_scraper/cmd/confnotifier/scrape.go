@@ -97,10 +97,12 @@ func runScrape() error {
 		APIKeys:  cfg.OpenAIKeys(),
 		RPM:      30,
 		RPD:      1000,
+		TPM:      extract.DefaultTPM,
 		Timeout:  30 * time.Second,
 		Attempts: 2,
 	})
-	log.Printf("extraction client: model=%s base=%s", extract.Model, cfg.OpenAIBaseURL)
+	log.Printf("extraction client: model=%s base=%s keys=%d per-key limits: %drpm %drpd %dtpm",
+		extract.Model, cfg.OpenAIBaseURL, len(cfg.OpenAIKeys()), 30, 1000, extract.DefaultTPM)
 
 	tg := notify.NewHTTPTelegram()
 	// Extraction uses the same transport escalation as discovery (insecure-TLS

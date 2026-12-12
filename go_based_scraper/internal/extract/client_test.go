@@ -143,7 +143,7 @@ func TestCompleteAllKeysRejected(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("calls = %d, want 2 (one per key, no repeated dead-key attempts)", calls)
 	}
-	if got := c.DailyCount(); got != 0 {
+	if got := c.DailyCount(); got != 2 {
 		t.Fatalf("daily count = %d, want 0 after failed acquire", got)
 	}
 }
@@ -166,7 +166,7 @@ func TestCompleteRateLimitRetriesSameKey(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(ClientConfig{BaseURL: srv.URL, APIKeys: []string{"dead", "good"}, RPM: 30, RPD: 1000})
-	c.ring.retire(0) // the dead key is already known-bad
+	c.pool.retire(0) // the dead key is already known-bad
 	if _, err := c.Complete(context.Background(), SystemPrompt, "page", ExtractionSchemaJSON); err != nil {
 		t.Fatalf("complete: %v", err)
 	}

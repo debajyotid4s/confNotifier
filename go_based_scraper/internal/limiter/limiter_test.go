@@ -148,3 +148,20 @@ func TestConcurrentAcquireRespectsCap(t *testing.T) {
 		t.Errorf("DailyCount = %d, want 50", got)
 	}
 }
+
+func TestTryAcquireReportsWait(t *testing.T) {
+	l := New(2, 10, time.Minute)
+	if _, ok := l.TryAcquire(); !ok {
+		t.Fatal("first TryAcquire should succeed")
+	}
+	if _, ok := l.TryAcquire(); !ok {
+		t.Fatal("second TryAcquire should succeed")
+	}
+	wait, ok := l.TryAcquire()
+	if ok {
+		t.Fatal("third TryAcquire should fail until the window frees")
+	}
+	if wait <= 0 || wait > time.Minute {
+		t.Fatalf("wait = %s, want in (0, 1m]", wait)
+	}
+}
