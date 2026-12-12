@@ -187,3 +187,32 @@ func TestFetchCertificatesEmpty(t *testing.T) {
 		t.Errorf("expected no names from empty payload, got %v", names)
 	}
 }
+
+// TestFetchCertificatesSplitsNewlinePackedNames is the regression test for the
+// production incident: crt.sh returns one certificate's SANs as a single
+// newline-joined string. Storing that blob as one URL produced multi-line
+// "URLs" (instant fetch failures, duplicated first lines, huge logs).
+func TestFetchCertificatesSplitsNewlinePackedNames(t *testing.T) {
+	srv := newMockCrtServer(map[string]string{
+		"ac.bd":  `[{"common_name":"a.buet.ac.bd","name_value":"a.buet.ac.bd\n*.b.buet.ac.bd\n\nc.buet.ac.bd"}]`,
+		"edu.bd": `[]`,
+	})
+	defer srv.close()
+
+	client := NewClient(nil)
+	client.http = &http.Client{Transport: redirectTransport{target: srv.server.URL}}
+
+	names, err := client.FetchCertificates(context.Background())
+	if err != nil {
+		t.Fatalf("FetchCertificates error: %v", err)
+	}
+	want := map[string]bool{"a.buet.ac.bd": true, "b.buet.ac.bd": true, "c.buet.ac.bd": true}
+	if len(names) != len(want) {
+		t.Fatalf("got %d names %v, want %d", len(names), names, len(want))
+	}
+	for _, n := range names {
+		if !want[n] {
+			t.Errorf("unexpected name %q", n)
+		}
+	}
+}

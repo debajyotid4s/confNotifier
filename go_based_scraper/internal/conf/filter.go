@@ -1,7 +1,10 @@
 // Pre-extraction candidate filtering.
 package conf
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // FilterReason reports why url should be skipped before any fetch or LLM
 // spend. An empty string means "go ahead".
@@ -12,6 +15,12 @@ import "time"
 // not a conference page. URLs that merely lack a signal but carry a path are
 // left for the extractor — the page itself may still describe a CFP.
 func FilterReason(url string, now time.Time) string {
+	// A corrupted seen_links row (historically: a whole newline-joined crt.sh
+	// SAN list stored as one "URL") can never be fetched; reject it before
+	// net/http reports an opaque invalid-URL error.
+	if strings.ContainsAny(url, "\r\n\t") {
+		return "malformed"
+	}
 	accepted, reason := ClassifyLink(url, now)
 	if accepted {
 		return ""

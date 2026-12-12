@@ -56,18 +56,29 @@ type crtRow struct {
 }
 
 // nameValues parses the name_value field, which may be a JSON array of strings
-// or a single string.
+// or a single string. crt.sh packs every SAN of a certificate into one string
+// separated by newlines, so each entry is split again — otherwise the whole
+// blob is stored as one "URL", which silently breaks extraction (invalid URL)
+// and floods the log with bare hostnames.
 func (r crtRow) nameValues() []string {
-	var arr []string
+	var raw []string
 	if len(r.NameValues) > 0 && r.NameValues[0] == '[' {
-		_ = json.Unmarshal(r.NameValues, &arr)
+		_ = json.Unmarshal(r.NameValues, &raw)
 	} else if len(r.NameValues) > 0 {
 		var s string
 		if err := json.Unmarshal(r.NameValues, &s); err == nil {
-			arr = []string{s}
+			raw = []string{s}
 		}
 	}
-	return arr
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		for _, line := range strings.Split(entry, "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				out = append(out, line)
+			}
+		}
+	}
+	return out
 }
 
 // FetchCertificates returns all subject names from crt.sh for the watched
@@ -132,7 +143,7 @@ func normalizeCertName(name string) string {
 	name = strings.ToLower(strings.TrimPrefix(name, "*."))
 	name = strings.TrimSuffix(name, ".")
 	name = strings.TrimSpace(name)
-	if name == "" || strings.Contains(name, "\\") {
+	if name == "" || strings.Contains(name, "\\") || strings.ContainsAny(name, " \t\r\n") {
 		return ""
 	}
 	return name

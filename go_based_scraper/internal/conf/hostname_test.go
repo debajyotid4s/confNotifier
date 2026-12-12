@@ -57,6 +57,7 @@ func TestFilterReason(t *testing.T) {
 		{"https://iccit2027.buet.ac.bd/cfp", ""},
 		{"https://old.ku.ac.bd/icap2019", "stale_year"},
 		{"https://ku.ac.bd/file.pdf", "non_html"},
+		{"https://a.bd\nmail.a.bd", "malformed"},
 	}
 	for _, c := range cases {
 		if got := FilterReason(c.url, now); got != c.want {
