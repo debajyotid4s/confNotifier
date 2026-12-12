@@ -16,9 +16,11 @@ type fakeExtractor struct {
 	conf      bool // confidence >= floor
 	past      bool // conference in the past
 	exhausted bool
+	calls     int // Extract invocations
 }
 
 func (f *fakeExtractor) Extract(ctx context.Context, url string) (string, error) {
+	f.calls++
 	return f.text, nil
 }
 
@@ -145,6 +147,23 @@ func TestProcessRetryableIncrements(t *testing.T) {
 	}
 	if fs.incRetry != 1 {
 		t.Fatalf("IncrementRetry called %d times, want 1", fs.incRetry)
+	}
+}
+
+func TestProcessFiltersJunkBeforeExtract(t *testing.T) {
+	fe := &fakeExtractor{cond: true, conf: true}
+	cp := newTestProcessor(&fakeStore{}, fe)
+	for _, u := range []string{
+		"https://webmail.ru.ac.bd",     // infra
+		"https://aabdullah.buet.ac.bd", // bare host, no conference signal
+		"https://portal2027.cu.ac.bd",  // infra with a year suffix
+	} {
+		if _, outcome := cp.Process(context.Background(), u); outcome != NotConference {
+			t.Errorf("Process(%q) = %v, want NOT_CONFERENCE", u, outcome)
+		}
+	}
+	if fe.calls != 0 {
+		t.Fatalf("extractor called %d times for junk candidates, want 0", fe.calls)
 	}
 }
 

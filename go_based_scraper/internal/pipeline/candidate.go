@@ -44,6 +44,7 @@ type CandidateProcessor struct {
 	notifier  Notifier
 	logger    *log.Logger
 	dryRun    bool
+	filtered  map[string]int // precheck rejections, by reason
 }
 
 // SetDryRun toggles dry-run mode. When true, no DB writes (SaveConference,
@@ -77,6 +78,7 @@ func NewCandidateProcessor(st Store, index *store.ConferenceIndex, terminal []st
 	return &CandidateProcessor{
 		store: st, index: index, terminal: term, retryable: retry, client: client,
 		extract: ext, stats: stats, notifier: nf, logger: logger,
+		filtered: map[string]int{},
 	}
 }
 
@@ -86,6 +88,19 @@ func (cp *CandidateProcessor) now() time.Time {
 	}
 	return time.Now().UTC()
 }
+
+// reject tallies a precheck rejection by reason instead of logging one line
+// per junk URL: a large run filters thousands of candidates and those lines
+// drowned the actionable output.
+func (cp *CandidateProcessor) reject(reason string) {
+	if cp.filtered == nil {
+		cp.filtered = map[string]int{}
+	}
+	cp.filtered[reason]++
+}
+
+// FilteredCounts reports precheck rejections by reason (for the run summary).
+func (cp *CandidateProcessor) FilteredCounts() map[string]int { return cp.filtered }
 
 // Process runs one candidate and returns its outcome.
 func (cp *CandidateProcessor) Process(ctx context.Context, url string) (string, Outcome) {
@@ -101,17 +116,22 @@ func (cp *CandidateProcessor) Process(ctx context.Context, url string) (string, 
 	}
 	// Precheck: reject stale/duplicate/terminal before spending an LLM call.
 	if cp.terminal[url] {
-		cp.logger.Printf("Already decided, skipping: %s", url)
+		cp.reject("already_decided")
 		return url, AlreadyDecided
 	}
 	if cp.index.FindByUrl(url) != 0 {
 		cp.logger.Printf("Duplicate (URL already saved), skipping: %s", url)
 		return url, DuplicateURL
 	}
-	if accepted, reason := conf.ClassifyLink(url, cp.now()); !accepted &&
-		(reason == "stale_year" || reason == "stale_wording") {
-		cp.logger.Printf("Stale edition (%s), skipping: %s", reason, url)
-		return url, StaleURL
+	// Reject junk before spending a fetch + LLM call: infrastructure hosts,
+	// non-HTML URLs, past editions, and bare hostnames with no conference
+	// signal. A URL with a path but no hostname signal is still extracted.
+	if reason := conf.FilterReason(url, cp.now()); reason != "" {
+		cp.reject(reason)
+		if conf.IsStaleReason(reason) {
+			return url, StaleURL
+		}
+		return url, NotConference
 	}
 
 	cp.logger.Printf("Extracting data from: %s", url)

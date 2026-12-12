@@ -2,9 +2,10 @@ name: Go Scraper
 
 # Scheduled production sweep. Matches the Python scraper cadence (5x daily at
 # 00/06/12/16/18 UTC) so this Go workflow is a direct, drop-in replacement.
-# Each run has a 120-min timeout: a full crt.sh sweep at RPM 30 takes ~65-70
-# minutes, so the old 60-min budget cancelled the run before it finished.
-# Manual runs also remain available (workflow_dispatch).
+# Certificate-transparency discovery is filtered through the strict hostname
+# classifier, so a run queues only conference-looking hosts (not every
+# academic mail server / school homepage) and finishes well inside the
+# timeout. Manual runs also remain available (workflow_dispatch).
 on:
   schedule:
     - cron: "0 0,6,12,16,18 * * *"
@@ -28,8 +29,8 @@ concurrency:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    # ~2294 candidates from the crt.sh sweep; at RPM 30 the 1000/day (RPD) quota
-    # needs ~65-70 min to exhaust, so 60 min was too tight and cancelled the run.
+    # Discovery now queues only conference-looking hosts; the timeout is a
+    # safety net for a slow LLM provider, not the expected runtime.
     timeout-minutes: 120
 
     steps:

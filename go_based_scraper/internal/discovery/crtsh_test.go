@@ -1,6 +1,9 @@
 package discovery
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestNormalizeCertName(t *testing.T) {
 	cases := map[string]string{
@@ -18,15 +21,31 @@ func TestNormalizeCertName(t *testing.T) {
 }
 
 func TestIsConferenceDomain(t *testing.T) {
-	ok := []string{"buet.ac.bd", "iu.ac.bd", "cse.buet.ac.bd", "conf.edu.bd"}
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	ok := []string{
+		"iccit2027.buet.ac.bd",
+		"icerie.sust.edu.bd",
+		"conf.edu.bd",
+		"conference.hstu.ac.bd",
+	}
 	for _, d := range ok {
-		if !isConferenceDomain(d) {
+		if !isConferenceDomain(d, now) {
 			t.Errorf("isConferenceDomain(%q) = false, want true", d)
 		}
 	}
-	bad := []string{"mail.buet.ac.bd", "example.com", "abc.edu", "vpn.buet.ac.bd"}
+	bad := []string{
+		// Generic hosts: a certificate is not a CFP signal.
+		"buet.ac.bd", "cse.buet.ac.bd", "iu.ac.bd",
+		// Infrastructure.
+		"mail.buet.ac.bd", "vpn.buet.ac.bd", "webmail.ru.ac.bd",
+		"portal2027.cu.ac.bd", "library.ku.ac.bd",
+		// Schools and random hosts.
+		"abduljabbarhs.edu.bd", "randomhost.du.ac.bd",
+		// Past edition and non-BD TLD.
+		"icap2019.sust.edu.bd", "example.com", "abc.edu",
+	}
 	for _, d := range bad {
-		if isConferenceDomain(d) {
+		if isConferenceDomain(d, now) {
 			t.Errorf("isConferenceDomain(%q) = true, want false", d)
 		}
 	}

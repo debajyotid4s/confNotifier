@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"confnotifier/internal/conf"
 	"confnotifier/internal/store"
 )
 
@@ -141,14 +142,19 @@ func normalizeCertName(name string) string {
 // domains, and queue them as pending seen_links. When dryRun is true the sweep
 // still runs and returns the count of new candidates, but persists nothing —
 // keeping a scrape dry run fully read-only.
-func Discover(ctx context.Context, p *store.Pool, client *Client, dryRun bool) (int, error) {
+//
+// The filter is the strict hostname classifier, not a small prefix blacklist:
+// a certificate log covers every academic host, most of which are mail
+// servers, portals and school homepages, and extracting those wastes the
+// entire LLM budget.
+func Discover(ctx context.Context, p *store.Pool, client *Client, dryRun bool, now time.Time) (int, error) {
 	names, err := client.FetchCertificates(ctx)
 	if err != nil {
 		return 0, err
 	}
 	var candidates []string
 	for _, name := range names {
-		if isConferenceDomain(name) {
+		if isConferenceDomain(name, now) {
 			candidates = append(candidates, "https://"+name)
 		}
 	}
@@ -168,17 +174,13 @@ func Discover(ctx context.Context, p *store.Pool, client *Client, dryRun bool) (
 }
 
 // isConferenceDomain filters cert names to those likely to host a conference.
-func isConferenceDomain(name string) bool {
-	lower := strings.ToLower(name)
-	// Only watch the Bangladesh academic TLDs.
+// It watches the Bangladesh academic TLDs and then applies the shared strict
+// hostname classifier (infra labels, stale editions, and a required positive
+// event/acronym signal).
+func isConferenceDomain(name string, now time.Time) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
 	if !strings.HasSuffix(lower, ".ac.bd") && !strings.HasSuffix(lower, ".edu.bd") {
 		return false
 	}
-	// Skip obvious non-conference infra.
-	for _, bad := range []string{"mail.", "smtp.", "mx.", "dns.", "ns1.", "ns2.", "vpn.", "vpn1.", "vpn2."} {
-		if strings.HasPrefix(lower, bad) {
-			return false
-		}
-	}
-	return true
+	return conf.IsConferenceHostname(lower, now)
 }

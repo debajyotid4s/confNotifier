@@ -115,6 +115,7 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 		// run fetches and classifies but persists no seen_links rows.
 		r.disc.SetDryRun(r.dryRun)
 		candidates, retryURLs = r.disc.Run(ctx)
+		candidates = dedupeCandidates(candidates, r.logger)
 		if len(candidates) > 0 {
 			r.logger.Printf("discovery: found %d new candidate(s)", len(candidates))
 		}
@@ -171,6 +172,10 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 		loop.SetProcessingLease(r.lease, claimer)
 	}
 	loop.Run(ctx, candidates)
+
+	if fc := processor.FilteredCounts(); len(fc) > 0 {
+		r.logger.Printf("  precheck  : %s", formatReasonCounts(fc))
+	}
 
 	found, inserted, updated, merged, tba, notifications, skipped, failed := r.stats.DetailedSummary()
 	r.logger.Printf("=== run complete ===")

@@ -91,7 +91,7 @@ func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
 	// This is the one net that catches a subdomain link-discovery has never
 	// observed, so it runs independent of the others and fails open.
 	if d.crt != nil {
-		if n, err := Discover(ctx, d.pool, d.crt, d.dryRun); err != nil {
+		if n, err := Discover(ctx, d.pool, d.crt, d.dryRun, nowTime()); err != nil {
 			d.log.Printf("discovery: crt.sh sweep: %v", err)
 		} else if n > 0 {
 			d.log.Printf("discovery: crt.sh queued %d new candidate(s)", n)
@@ -233,6 +233,11 @@ func dedupSort(in []string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// CanonicalURL folds a URL to the run-wide dedup key (scheme/`www.`/trailing
+// slash/query-insensitive). Exported so the pipeline can guarantee a URL is
+// never extracted twice in one run even if a source produces duplicates.
+func CanonicalURL(u string) string { return canonical(u) }
 
 // canonical folds a URL to a dedup key (scheme/host/path, no www, no trailing
 // slash, no tracking params).

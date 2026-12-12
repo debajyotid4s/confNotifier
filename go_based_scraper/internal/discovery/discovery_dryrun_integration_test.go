@@ -30,7 +30,7 @@ func TestDiscoverDryRunWritesNothing(t *testing.T) {
 	}
 	defer pool.Close()
 
-	var host = fmt.Sprintf("dryrun-%d.kuet.ac.bd", time.Now().UnixNano())
+	var host = fmt.Sprintf("conf%08d.kuet.ac.bd", time.Now().UnixNano()%100000000)
 	var url = "https://" + host
 	mock := func() (*Client, *mockCrtServer) {
 		srv := newMockCrtServer(map[string]string{
@@ -45,7 +45,7 @@ func TestDiscoverDryRunWritesNothing(t *testing.T) {
 	// dry-run: candidate counted, nothing persisted.
 	cli1, srv1 := mock()
 	defer srv1.close()
-	n1, err1 := Discover(ctx, pool, cli1, true)
+	n1, err1 := Discover(ctx, pool, cli1, true, time.Now().UTC())
 	if err1 != nil {
 		t.Fatalf("discover dry-run: %v", err1)
 	}
@@ -59,7 +59,7 @@ func TestDiscoverDryRunWritesNothing(t *testing.T) {
 	// live: candidate counted AND persisted.
 	cli2, srv2 := mock()
 	defer srv2.close()
-	n2, err2 := Discover(ctx, pool, cli2, false)
+	n2, err2 := Discover(ctx, pool, cli2, false, time.Now().UTC())
 	if err2 != nil {
 		t.Fatalf("discover live: %v", err2)
 	}
