@@ -2,11 +2,11 @@ module confnotifier
 
 go 1.26.0
 
-// Toolchain pinned to go1.26.11 (the latest 1.26.x release): the net/net/http
-// stdlib advisories (GO-2026-4971, GO-2026-4918, GO-2026-5026, ...) are all
-// fixed there, so govulncheck stays green. Go auto-downloads this toolchain if
-// the installed one is older.
-toolchain go1.26.11
+// Toolchain pinned to go1.26.12 (the latest 1.26.x release): the net/http,
+// mime/multipart and golang.org/x/net advisories (GO-2026-7052, -7051, -7049,
+// -7039, -7037, ...) are all fixed there, so govulncheck stays green. Go
+// auto-downloads this toolchain if the installed one is older.
+toolchain go1.26.12
 
 require (
 	firebase.google.com/go v3.13.0+incompatible
@@ -60,8 +60,8 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
