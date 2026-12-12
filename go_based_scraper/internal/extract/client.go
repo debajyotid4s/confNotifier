@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"confnotifier/internal/limiter"
@@ -34,8 +33,7 @@ func isTransient(err error) bool {
 // Client is a single OpenAI-compatible endpoint + its rate limiter.
 type Client struct {
 	baseURL   string
-	keys      []string
-	keyIdx    atomic.Int32
+	ring      *keyRing
 	http      *http.Client
 	limiter   *limiter.Limiter
 	maxTokens int
@@ -78,7 +76,7 @@ func NewClient(cfg ClientConfig) *Client {
 	}
 	return &Client{
 		baseURL:       strings.TrimRight(cfg.BaseURL, "/"),
-		keys:          keys,
+		ring:          newKeyRing(keys),
 		http:          &http.Client{Timeout: timeout},
 		limiter:       limiter.New(cfg.RPM, cfg.RPD, time.Minute),
 		maxTokens:     maxTokens,
@@ -125,29 +123,34 @@ type chatResponse struct {
 	} `json:"choices"`
 }
 
-func (c *Client) currentKey() string {
-	return c.keys[int(c.keyIdx.Load())%len(c.keys)]
-}
-
-func (c *Client) rotateKey() {
-	c.keyIdx.Add(1)
-}
-
 // Complete sends one structured completion and returns the parsed object.
 //
 // It acquires a limiter slot, POSTs to the OpenAI-compatible endpoint, and
-// repairs the reply. On a transient failure it retries up to Attempts times.
+// repairs the reply. Transient failures retry up to Attempts times; a 401/403
+// retires that key and moves to the next; a 429 waits out the provider's
+// advertised delay on the same key instead of rotating onto a dead key.
 func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schemaJSON string) (map[string]any, error) {
 	if err := c.limiter.Acquire(); err != nil {
 		return nil, err
 	}
+	consumed := false
+	defer func() {
+		if !consumed {
+			c.limiter.Release()
+		}
+	}()
 
 	var lastErr error
 	tries := c.attempts
-	if len(c.keys) > tries {
-		tries = len(c.keys)
+	if n := c.ring.len(); n > tries {
+		tries = n
 	}
-	for attempt := 1; attempt <= tries; attempt++ {
+	waits := 0
+	for attempt := 1; attempt <= tries; {
+		key, pos, live := c.ring.current()
+		if !live {
+			return nil, errAllKeysRejected
+		}
 		payload := chatRequest{
 			Model:       c.modelOrConst(),
 			Temperature: Temperature,
@@ -178,55 +181,72 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+c.currentKey())
+		req.Header.Set("Authorization", "Bearer "+key)
 
 		resp, err := c.http.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("complete: %w", err)
 			if isTransient(lastErr) && attempt < tries {
+				attempt++
 				continue
 			}
-			c.limiter.Release()
 			return nil, lastErr
 		}
-		defer resp.Body.Close()
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<22))
+		resp.Body.Close()
 
 		if resp.StatusCode == http.StatusOK {
 			var cr chatResponse
 			if err := json.Unmarshal(data, &cr); err != nil || len(cr.Choices) == 0 {
 				lastErr = fmt.Errorf("complete: bad success body")
-				c.limiter.Release()
 				return nil, lastErr
 			}
 			raw := cr.Choices[0].Message.Content
 			parsed, err := RepairJSON(raw)
 			if err == nil {
+				consumed = true
 				return parsed, nil
 			}
-			// Unparseable on first attempt: release the slot and retry once.
+			// Unparseable reply: spend another attempt if one remains.
 			lastErr = err
-			if attempt == 1 {
-				c.limiter.Release()
+			if attempt < tries {
+				attempt++
 				continue
 			}
-			c.limiter.Release()
 			return nil, fmt.Errorf("complete: unparseable reply: %w", err)
 		}
 
-		// Auth/rate failure: another key may still work.
-		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && len(c.keys) > 1 && attempt < tries {
-			log.Printf("extract: API key %d/%d rejected (HTTP %d) - rotating", int(c.keyIdx.Load())%len(c.keys)+1, len(c.keys), resp.StatusCode)
-			c.rotateKey()
+		// 429: the key is valid but throttled. Wait the advertised delay and
+		// retry the same key; rotating would land on the dead key.
+		if resp.StatusCode == http.StatusTooManyRequests {
+			if waits < maxRateLimitWaits {
+				waits++
+				d := retryAfter(resp, data)
+				log.Printf("extract: rate limited (429), waiting %s", d.Round(time.Millisecond))
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(d):
+				}
+				continue
+			}
+			return nil, fmt.Errorf("complete: HTTP 429: %s", safeTrunc(string(data), 500))
+		}
+
+		// 401/403: the key itself is bad. Retire it so it is never tried again.
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			c.ring.retire(pos)
+			log.Printf("extract: API key %d/%d rejected (HTTP %d) - disabled", pos+1, c.ring.len(), resp.StatusCode)
+			lastErr = fmt.Errorf("complete: HTTP %d: %s", resp.StatusCode, safeTrunc(string(data), 500))
 			continue
 		}
 
-		// Non-2xx.
+		// Other non-2xx: retry only when the status looks transient.
 		lastErr = fmt.Errorf("complete: HTTP %d: %s", resp.StatusCode, safeTrunc(string(data), 500))
 		if isTransient(lastErr) && attempt < tries {
+			attempt++
 			continue
 		}
-		c.limiter.Release()
 		return nil, lastErr
 	}
 	return nil, lastErr

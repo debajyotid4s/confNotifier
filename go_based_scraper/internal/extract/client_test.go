@@ -45,6 +45,7 @@ func TestCompleteTransientRetries(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if calls == 1 {
+			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusTooManyRequests)
 			io.WriteString(w, "429 rate limited")
 			return
@@ -122,5 +123,56 @@ func TestCompleteRotatesKeysOnAuthFailure(t *testing.T) {
 	}
 	if len(sees) != 2 || sees[0] != "Bearer bad" || sees[1] != "Bearer good" {
 		t.Fatalf("auth headers = %v, want bad then good", sees)
+	}
+}
+
+func TestCompleteAllKeysRejected(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"error":{"message":"Invalid API Key"}}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(ClientConfig{BaseURL: srv.URL, APIKeys: []string{"a", "b"}, RPM: 30, RPD: 1000, Attempts: 3})
+	_, err := c.Complete(context.Background(), SystemPrompt, "page", ExtractionSchemaJSON)
+	if err != errAllKeysRejected {
+		t.Fatalf("err = %v, want errAllKeysRejected", err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2 (one per key, no repeated dead-key attempts)", calls)
+	}
+	if got := c.DailyCount(); got != 0 {
+		t.Fatalf("daily count = %d, want 0 after failed acquire", got)
+	}
+}
+
+func TestCompleteRateLimitRetriesSameKey(t *testing.T) {
+	var auths []string
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		auths = append(auths, r.Header.Get("Authorization"))
+		if calls == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			io.WriteString(w, `{"error":{"message":"TPM limit"}}`)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		io.WriteString(w, `{"choices":[{"message":{"content":"{\"ok\":1}"}}]}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(ClientConfig{BaseURL: srv.URL, APIKeys: []string{"dead", "good"}, RPM: 30, RPD: 1000})
+	c.ring.retire(0) // the dead key is already known-bad
+	if _, err := c.Complete(context.Background(), SystemPrompt, "page", ExtractionSchemaJSON); err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	for _, a := range auths {
+		if a != "Bearer good" {
+			t.Fatalf("429 rotated off the good key: auths = %v", auths)
+		}
 	}
 }
