@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"crypto/tls"
+	"io"
 	"net"
 	"net/http"
 	"regexp"
@@ -10,11 +11,29 @@ import (
 	"time"
 )
 
+// maxFetchBytes bounds one page body. Conference pages are small; an unbounded
+// read on a huge asset is a memory risk, and extraction only keeps 14k chars.
+const maxFetchBytes = 5 << 20
+
 // probeTimeout bounds a single HTTP fetch during probing.
 const probeTimeout = 10 * time.Second
 
 // userAgent is a browser UA so bare requests look like a real visitor.
 const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
+
+// LooksLikeShell reports whether a fetched body is a JS/challenge stub rather
+// than a real page. Extraction uses it to decide whether the browser tier is
+// worth launching; a 200 carrying "Just a moment..." is a miss, not a page.
+func LooksLikeShell(body string) bool {
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" {
+		return true
+	}
+	if isCloudflareChallenge(body) {
+		return true
+	}
+	return len(strings.TrimSpace(stripHTML(body))) < 120
+}
 
 var titleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
@@ -80,17 +99,7 @@ func (t httpTier) get(ctx context.Context, url string) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", nil
 	}
-	buf := make([]byte, 0, 4096)
-	tmp := make([]byte, 4096)
-	for {
-		n, err := resp.Body.Read(tmp)
-		if n > 0 {
-			buf = append(buf, tmp[:n]...)
-		}
-		if err != nil {
-			break
-		}
-	}
+	buf, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes))
 	body := strings.TrimSpace(string(buf))
 	if len(body) <= 50 {
 		return "", nil
@@ -155,6 +164,22 @@ func (p *TieredProbe) raw(ctx context.Context, url string) (string, error) {
 // can reuse the same transport resilience as discovery.
 func (p *TieredProbe) Raw(ctx context.Context, url string) string {
 	return p.fetchAll(ctx, url)
+}
+
+// FetchForExtraction returns a usable page text, escalating to the headless
+// browser when the cheap HTTP body is empty or a JS/challenge shell. HTML is
+// reduced to text here: the extractor's prompt expects prose, not markup. An
+// empty string means no tier produced a real page, so the caller retries later.
+func (p *TieredProbe) FetchForExtraction(ctx context.Context, url string) string {
+	if body, _ := p.http.fetchBody(ctx, url); body != "" && !LooksLikeShell(body) {
+		return stripHTML(body)
+	}
+	if p.browser != nil {
+		if body, err := p.browser.fetch(ctx, url); err == nil && body != "" {
+			return body
+		}
+	}
+	return ""
 }
 
 // verified returns the first body verifying as year, escalating tiers.

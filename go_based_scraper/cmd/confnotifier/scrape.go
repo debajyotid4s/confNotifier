@@ -103,7 +103,10 @@ func runScrape() error {
 	log.Printf("extraction client: model=%s base=%s", extract.Model, cfg.OpenAIBaseURL)
 
 	tg := notify.NewHTTPTelegram()
-	extractor := extract.NewHTTPExtractor(client)
+	// Extraction uses the same transport escalation as discovery (insecure-TLS
+	// HTTP tiers, then headless Chrome for JS/Cloudflare pages) and shares the
+	// LLM client so DailyExhausted reflects the real budget.
+	extractor := pipeline.NewProbeExtractor(discovery.NewBrowserFetcher(""), client)
 	disc := discovery.New(p, log.Default())
 	runner := pipeline.NewRunner(p, client, disc, extractor, telegramNotifier{tg}, log.Default())
 	runner.SetDryRun(hasDryRunFlag(os.Args))

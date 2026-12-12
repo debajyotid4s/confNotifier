@@ -12,6 +12,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -21,23 +22,30 @@ import (
 
 // ProbeExtractor adapts the discovery TieredProbe to the Extractor interface.
 type ProbeExtractor struct {
-	probe *discovery.TieredProbe
+	probe  *discovery.TieredProbe
+	client *extract.Client
 }
 
-// NewProbeExtractor builds an extractor that fetches via the tiered probe.
-// A nil browser lets the probe degrade gracefully when Chrome is absent.
-func NewProbeExtractor(browser *discovery.BrowserFetcher) *ProbeExtractor {
+// NewProbeExtractor builds an extractor that fetches through the tiered probe.
+// A nil browser lets the probe degrade gracefully when Chrome is absent. The
+// client is the same one used for the LLM, so DailyExhausted reflects the true
+// remaining budget.
+func NewProbeExtractor(browser *discovery.BrowserFetcher, client *extract.Client) *ProbeExtractor {
 	if browser == nil {
 		browser = discovery.NewBrowserFetcher("")
 	}
-	return &ProbeExtractor{probe: discovery.NewTieredProbe(discovery.NewHTTPFetcher(), browser, false)}
+	return &ProbeExtractor{
+		probe:  discovery.NewTieredProbe(discovery.NewHTTPFetcher(), browser, false),
+		client: client,
+	}
 }
 
-// Extract fetches a URL's rendered text through the tiered probe.
+// Extract fetches a URL's page text through the HTTP tiers, escalating to the
+// rendered browser tier when the cheap body is empty or a challenge shell.
 func (e *ProbeExtractor) Extract(ctx context.Context, url string) (string, error) {
-	body := e.probe.Raw(ctx, url)
+	body := e.probe.FetchForExtraction(ctx, url)
 	if strings.TrimSpace(body) == "" {
-		return "", context.DeadlineExceeded // surface as a retryable miss
+		return "", fmt.Errorf("fetch %s: no usable body after HTTP+browser tiers", url)
 	}
 	return body, nil
 }
@@ -47,5 +55,9 @@ func (e *ProbeExtractor) ExtractConferences(ctx context.Context, pageText, sourc
 	return extract.ExtractConferences(pageText, sourceURL, previousDeadlines, now, client)
 }
 
-// DailyExhausted is always false for the probe path (no LLM budget there).
-func (e *ProbeExtractor) DailyExhausted() bool { return false }
+// DailyExhausted reports the shared LLM client's remaining budget. The
+// extractor does not call the LLM itself, but the loop uses this to stop
+// before spending quota it cannot use.
+func (e *ProbeExtractor) DailyExhausted() bool {
+	return e.client != nil && e.client.DailyExhausted()
+}
