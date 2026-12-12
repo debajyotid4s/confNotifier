@@ -100,3 +100,27 @@ func TestEndpointNormalisation(t *testing.T) {
 		t.Errorf("endpoint2 = %q", got)
 	}
 }
+
+func TestCompleteRotatesKeysOnAuthFailure(t *testing.T) {
+	var sees []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		sees = append(sees, auth)
+		if auth != "Bearer good" {
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, `{"error":{"message":"Invalid API Key"}}`)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		io.WriteString(w, `{"choices":[{"message":{"content":"{\"is_conference\":true}"}}]}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(ClientConfig{BaseURL: srv.URL, APIKeys: []string{"bad", "good"}, RPM: 30, RPD: 1000})
+	if _, err := c.Complete(context.Background(), SystemPrompt, "page", ExtractionSchemaJSON); err != nil {
+		t.Fatalf("complete with rotation: %v", err)
+	}
+	if len(sees) != 2 || sees[0] != "Bearer bad" || sees[1] != "Bearer good" {
+		t.Fatalf("auth headers = %v, want bad then good", sees)
+	}
+}

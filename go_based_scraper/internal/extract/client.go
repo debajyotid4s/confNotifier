@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"confnotifier/internal/limiter"
@@ -32,7 +34,8 @@ func isTransient(err error) bool {
 // Client is a single OpenAI-compatible endpoint + its rate limiter.
 type Client struct {
 	baseURL   string
-	apiKey    string
+	keys      []string
+	keyIdx    atomic.Int32
 	http      *http.Client
 	limiter   *limiter.Limiter
 	maxTokens int
@@ -46,6 +49,7 @@ type Client struct {
 type ClientConfig struct {
 	BaseURL       string
 	APIKey        string
+	APIKeys       []string // optional rotation pool; overrides APIKey when set
 	RPM           int
 	RPD           int
 	Timeout       time.Duration
@@ -68,9 +72,13 @@ func NewClient(cfg ClientConfig) *Client {
 	if attempts < 1 {
 		attempts = 1
 	}
+	keys := cfg.APIKeys
+	if len(keys) == 0 {
+		keys = []string{cfg.APIKey}
+	}
 	return &Client{
 		baseURL:       strings.TrimRight(cfg.BaseURL, "/"),
-		apiKey:        cfg.APIKey,
+		keys:          keys,
 		http:          &http.Client{Timeout: timeout},
 		limiter:       limiter.New(cfg.RPM, cfg.RPD, time.Minute),
 		maxTokens:     maxTokens,
@@ -117,6 +125,14 @@ type chatResponse struct {
 	} `json:"choices"`
 }
 
+func (c *Client) currentKey() string {
+	return c.keys[int(c.keyIdx.Load())%len(c.keys)]
+}
+
+func (c *Client) rotateKey() {
+	c.keyIdx.Add(1)
+}
+
 // Complete sends one structured completion and returns the parsed object.
 //
 // It acquires a limiter slot, POSTs to the OpenAI-compatible endpoint, and
@@ -127,7 +143,11 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 	}
 
 	var lastErr error
-	for attempt := 1; attempt <= c.attempts; attempt++ {
+	tries := c.attempts
+	if len(c.keys) > tries {
+		tries = len(c.keys)
+	}
+	for attempt := 1; attempt <= tries; attempt++ {
 		payload := chatRequest{
 			Model:       c.modelOrConst(),
 			Temperature: Temperature,
@@ -158,12 +178,12 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+		req.Header.Set("Authorization", "Bearer "+c.currentKey())
 
 		resp, err := c.http.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("complete: %w", err)
-			if isTransient(lastErr) && attempt < c.attempts {
+			if isTransient(lastErr) && attempt < tries {
 				continue
 			}
 			c.limiter.Release()
@@ -194,9 +214,16 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 			return nil, fmt.Errorf("complete: unparseable reply: %w", err)
 		}
 
+		// Auth/rate failure: another key may still work.
+		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && len(c.keys) > 1 && attempt < tries {
+			log.Printf("extract: API key %d/%d rejected (HTTP %d) - rotating", int(c.keyIdx.Load())%len(c.keys)+1, len(c.keys), resp.StatusCode)
+			c.rotateKey()
+			continue
+		}
+
 		// Non-2xx.
 		lastErr = fmt.Errorf("complete: HTTP %d: %s", resp.StatusCode, safeTrunc(string(data), 500))
-		if isTransient(lastErr) && attempt < c.attempts {
+		if isTransient(lastErr) && attempt < tries {
 			continue
 		}
 		c.limiter.Release()

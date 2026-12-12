@@ -31,6 +31,8 @@ var optional = []string{
 type Config struct {
 	DatabaseURL      string
 	OpenAIKey        string
+	OpenAIKey2       string // optional fallback key (OPENAI_API_KEY_2)
+	OpenAIKey3       string // optional fallback key (OPENAI_API_KEY_3)
 	OpenAIBaseURL    string
 	TelegramBotToken string
 	NotifySecret     string
@@ -51,7 +53,15 @@ var apiRequired = []string{
 // Load reads all required (scraper-wide) environment variables.
 // Returns one error listing every missing or whitespace-only variable.
 func Load() (*Config, error) {
-	return loadFor(required)
+	c, err := loadFor(required)
+	if err != nil {
+		return nil, err
+	}
+	// Fallback LLM keys are optional; a missing/blank one just means fewer
+	// keys to rotate through.
+	c.OpenAIKey2 = strings.TrimSpace(os.Getenv("OPENAI_API_KEY_2"))
+	c.OpenAIKey3 = strings.TrimSpace(os.Getenv("OPENAI_API_KEY_3"))
+	return c, nil
 }
 
 // LoadAPIConfig loads only the variables the REST API process needs. It never
@@ -121,4 +131,16 @@ func check(name string, target *string, missing *[]string) {
 		return
 	}
 	*target = val
+}
+
+// OpenAIKeys returns the configured LLM keys in rotation order, skipping any
+// that are unset or blank.
+func (c *Config) OpenAIKeys() []string {
+	keys := make([]string, 0, 3)
+	for _, k := range []string{c.OpenAIKey, c.OpenAIKey2, c.OpenAIKey3} {
+		if k = strings.TrimSpace(k); k != "" {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }

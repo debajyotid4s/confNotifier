@@ -56,7 +56,7 @@ func runVerify() {
 
 	client := extract.NewClient(extract.ClientConfig{
 		BaseURL:  cfg.OpenAIBaseURL,
-		APIKey:   cfg.OpenAIKey,
+		APIKeys:  cfg.OpenAIKeys(),
 		RPM:      30,
 		RPD:      1000,
 		Timeout:  30 * time.Second,
