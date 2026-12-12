@@ -140,7 +140,11 @@ func (cp *CandidateProcessor) Process(ctx context.Context, url string) (string, 
 		if cp.extract.DailyExhausted() {
 			cp.stats.MarkQuotaExhausted()
 		}
-		cp.logger.Printf("Extraction failed for: %s", url)
+		if err != nil {
+			cp.logger.Printf("Extraction failed for %s: %v", url, err)
+		} else {
+			cp.logger.Printf("Extraction failed for %s: empty response", url)
+		}
 		return url, FailedExtraction
 	}
 	if isConf, ok := result["is_conference"].(bool); !ok || !isConf {
