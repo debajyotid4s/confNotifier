@@ -1,0 +1,418 @@
+﻿2026-12-11T20:11:58.2368948Z ##[group]Run docker/build-push-action@v6
+2026-12-11T20:11:58.2369796Z with:
+2026-12-11T20:11:58.2370310Z   context: .
+2026-12-11T20:11:58.2370903Z   file: go_based_scraper/Dockerfile.scraper
+2026-12-11T20:11:58.2371644Z   push: false
+2026-12-11T20:11:58.2372178Z   load: true
+2026-12-11T20:11:58.2372734Z   tags: confnotifier:go
+2026-12-11T20:11:58.2373494Z   cache-from: type=gha
+2026-12-11T20:11:58.2374111Z   cache-to: type=gha,mode=max
+2026-12-11T20:11:58.2374873Z   no-cache: false
+2026-12-11T20:11:58.2375435Z   pull: false
+2026-12-11T20:11:58.2380928Z   github-token: ***
+2026-12-11T20:11:58.2381496Z ##[endgroup]
+2026-12-11T20:11:58.3973725Z (node:2338) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-11T20:11:58.3976099Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-11T20:11:58.3988406Z ##[group]GitHub Actions runtime token ACs
+2026-12-11T20:11:58.3992660Z refs/heads/main: read/write
+2026-12-11T20:11:58.3995973Z ##[endgroup]
+2026-12-11T20:11:58.3997485Z ##[group]Docker info
+2026-12-11T20:11:58.4043959Z [command]/usr/bin/docker version
+2026-12-11T20:11:58.4952547Z Client: Docker Engine - Community
+2026-12-11T20:11:58.4953904Z  Version:           29.4.2
+2026-12-11T20:11:58.4955021Z  API version:       1.54
+2026-12-11T20:11:58.4956042Z  Go version:        go1.26.2
+2026-12-11T20:11:58.4957002Z  Git commit:        055a478
+2026-12-11T20:11:58.4958008Z  Built:             Fri May  1 10:24:04 2026
+2026-12-11T20:11:58.4959129Z  OS/Arch:           linux/amd64
+2026-12-11T20:11:58.4960090Z  Context:           default
+2026-12-11T20:11:58.4960705Z 
+2026-12-11T20:11:58.4961112Z Server: Docker Engine - Community
+2026-12-11T20:11:58.4962102Z  Engine:
+2026-12-11T20:11:58.4962858Z   Version:          29.4.2
+2026-12-11T20:11:58.4963629Z   API version:      1.54 (minimum version 1.40)
+2026-12-11T20:11:58.4964651Z   Go version:       go1.26.2
+2026-12-11T20:11:58.4965360Z   Git commit:       d329809
+2026-12-11T20:11:58.4966230Z   Built:            Fri May  1 10:24:04 2026
+2026-12-11T20:11:58.4967104Z   OS/Arch:          linux/amd64
+2026-12-11T20:11:58.4967769Z   Experimental:     false
+2026-12-11T20:11:58.4968368Z  containerd:
+2026-12-11T20:11:58.4969067Z   Version:          v2.4.2
+2026-12-11T20:11:58.4970207Z   GitCommit:        b7a25261e029d68978bbf290df0a62fc819b3c51
+2026-12-11T20:11:58.4971037Z  runc:
+2026-12-11T20:11:58.4971525Z   Version:          1.5.3
+2026-12-11T20:11:58.4972151Z   GitCommit:        v1.5.3-0-g46365c62
+2026-12-11T20:11:58.4972861Z  docker-init:
+2026-12-11T20:11:58.4973402Z   Version:          0.19.0
+2026-12-11T20:11:58.4974026Z   GitCommit:        de40ad0
+2026-12-11T20:11:58.4990804Z [command]/usr/bin/docker info
+2026-12-11T20:11:58.6420408Z Client: Docker Engine - Community
+2026-12-11T20:11:58.6421889Z  Version:    29.4.2
+2026-12-11T20:11:58.6422487Z  Context:    default
+2026-12-11T20:11:58.6423089Z  Debug Mode: false
+2026-12-11T20:11:58.6423638Z  Plugins:
+2026-12-11T20:11:58.6424377Z   buildx: Docker Buildx (Docker Inc.)
+2026-12-11T20:11:58.6425156Z     Version:  v0.39.1
+2026-12-11T20:11:58.6425883Z     Path:     /usr/libexec/docker/cli-plugins/docker-buildx
+2026-12-11T20:11:58.6426775Z   compose: Docker Compose (Docker Inc.)
+2026-12-11T20:11:58.6427483Z     Version:  v5.1.3
+2026-12-11T20:11:58.6428194Z     Path:     /usr/libexec/docker/cli-plugins/docker-compose
+2026-12-11T20:11:58.6428894Z 
+2026-12-11T20:11:58.6429108Z Server:
+2026-12-11T20:11:58.6429599Z  Containers: 0
+2026-12-11T20:11:58.6430127Z   Running: 0
+2026-12-11T20:11:58.6430664Z   Paused: 0
+2026-12-11T20:11:58.6431197Z   Stopped: 0
+2026-12-11T20:11:58.6431706Z  Images: 6
+2026-12-11T20:11:58.6432217Z  Server Version: 29.4.2
+2026-12-11T20:11:58.6432824Z  Storage Driver: overlayfs
+2026-12-11T20:11:58.6433505Z   driver-type: io.containerd.snapshotter.v1
+2026-12-11T20:11:58.6434390Z  Logging Driver: json-file
+2026-12-11T20:11:58.6435105Z  Cgroup Driver: systemd
+2026-12-11T20:11:58.6435962Z  Cgroup Version: 2
+2026-12-11T20:11:58.6436769Z  Plugins:
+2026-12-11T20:11:58.6438144Z   Volume: local
+2026-12-11T20:11:58.6439072Z   Network: bridge host ipvlan macvlan null overlay
+2026-12-11T20:11:58.6440604Z   Log: awslogs fluentd gcplogs gelf journald json-file local splunk syslog
+2026-12-11T20:11:58.6442028Z  CDI spec directories:
+2026-12-11T20:11:58.6442869Z   /etc/cdi
+2026-12-11T20:11:58.6444287Z   /var/run/cdi
+2026-12-11T20:11:58.6445149Z  Swarm: inactive
+2026-12-11T20:11:58.6446051Z  Runtimes: io.containerd.runc.v2 runc
+2026-12-11T20:11:58.6447133Z  Default Runtime: runc
+2026-12-11T20:11:58.6448014Z  Init Binary: docker-init
+2026-12-11T20:11:58.6449235Z  containerd version: b7a25261e029d68978bbf290df0a62fc819b3c51
+2026-12-11T20:11:58.6450705Z  runc version: v1.5.3-0-g46365c62
+2026-12-11T20:11:58.6451811Z  init version: de40ad0
+2026-12-11T20:11:58.6452762Z  Security Options:
+2026-12-11T20:11:58.6453680Z   apparmor
+2026-12-11T20:11:58.6454888Z   seccomp
+2026-12-11T20:11:58.6455695Z    Profile: builtin
+2026-12-11T20:11:58.6456552Z   cgroupns
+2026-12-11T20:11:58.6457399Z  Kernel Version: 7.0.0-1020-azure
+2026-12-11T20:11:58.6458486Z  Operating System: Ubuntu 26.04.1 LTS
+2026-12-11T20:11:58.6459613Z  OSType: linux
+2026-12-11T20:11:58.6460529Z  Architecture: x86_64
+2026-12-11T20:11:58.6461466Z  CPUs: 4
+2026-12-11T20:11:58.6462308Z  Total Memory: 15.61GiB
+2026-12-11T20:11:58.6463399Z  Name: runnervm5g69j
+2026-12-11T20:11:58.6464520Z  ID: 5e6d5f43-d65b-4607-ab1a-5e3524e9d4fe
+2026-12-11T20:11:58.6465677Z  Docker Root Dir: /var/lib/docker
+2026-12-11T20:11:58.6466693Z  Debug Mode: false
+2026-12-11T20:11:58.6467571Z  Username: githubactions
+2026-12-11T20:11:58.6468500Z  Experimental: false
+2026-12-11T20:11:58.6469416Z  Insecure Registries:
+2026-12-11T20:11:58.6476206Z   ::1/128
+2026-12-11T20:11:58.6476974Z   127.0.0.0/8
+2026-12-11T20:11:58.6477781Z  Live Restore Enabled: false
+2026-12-11T20:11:58.6478888Z  Firewall Backend: iptables
+2026-12-11T20:11:58.6479483Z 
+2026-12-11T20:11:58.6480538Z ##[endgroup]
+2026-12-11T20:11:58.6481428Z ##[group]Proxy configuration
+2026-12-11T20:11:58.6482096Z No proxy configuration found
+2026-12-11T20:11:58.6483078Z ##[endgroup]
+2026-12-11T20:11:58.7321129Z ##[group]Buildx version
+2026-12-11T20:11:58.7334481Z [command]/usr/bin/docker buildx version
+2026-12-11T20:11:58.7803937Z github.com/docker/buildx v0.39.1 334b63fe2bb0f0e89a8fd067704a0d113f57ec25
+2026-12-11T20:11:58.7842683Z ##[endgroup]
+2026-12-11T20:11:58.7855701Z ##[group]Builder info
+2026-12-11T20:11:58.8679955Z {
+2026-12-11T20:11:58.8691276Z   "nodes": [
+2026-12-11T20:11:58.8691836Z     {
+2026-12-11T20:11:58.8692322Z       "name": "default",
+2026-12-11T20:11:58.8692932Z       "endpoint": "default",
+2026-12-11T20:11:58.8693549Z       "status": "running",
+2026-12-11T20:11:58.8694136Z       "buildkit": "v0.29.0",
+2026-12-11T20:11:58.8695320Z       "platforms": "linux/amd64,linux/amd64/v2,linux/amd64/v3,linux/amd64/v4",
+2026-12-11T20:11:58.8696290Z       "features": {
+2026-12-11T20:11:58.8697059Z         "Automatically load images to the Docker Engine image store": true,
+2026-12-11T20:11:58.8697995Z         "Cache export": true,
+2026-12-11T20:11:58.8698651Z         "Direct push": true,
+2026-12-11T20:11:58.8699261Z         "Docker exporter": true,
+2026-12-11T20:11:58.8699970Z         "Multi-platform build": true,
+2026-12-11T20:11:58.8700639Z         "OCI exporter": true,
+2026-12-11T20:11:58.8701287Z         "Prefer image digest": true
+2026-12-11T20:11:58.8701931Z       },
+2026-12-11T20:11:58.8702384Z       "labels": {
+2026-12-11T20:11:58.8703203Z         "org.mobyproject.buildkit.worker.apparmor.profile": "docker-default",
+2026-12-11T20:11:58.8704579Z         "org.mobyproject.buildkit.worker.containerd.namespace": "moby",
+2026-12-11T20:11:58.8705914Z         "org.mobyproject.buildkit.worker.containerd.uuid": "f03b5b00-3134-4347-930b-3de43eec6ae8",
+2026-12-11T20:11:58.8707176Z         "org.mobyproject.buildkit.worker.executor": "containerd",
+2026-12-11T20:11:58.8708206Z         "org.mobyproject.buildkit.worker.hostname": "runnervm5g69j",
+2026-12-11T20:11:58.8709347Z         "org.mobyproject.buildkit.worker.moby.host-gateway-ip": "172.17.0.1",
+2026-12-11T20:11:58.8710689Z         "org.mobyproject.buildkit.worker.network": "host",
+2026-12-11T20:11:58.8711665Z         "org.mobyproject.buildkit.worker.selinux.enabled": "false",
+2026-12-11T20:11:58.8712754Z         "org.mobyproject.buildkit.worker.snapshotter": "overlayfs"
+2026-12-11T20:11:58.8713830Z       },
+2026-12-11T20:11:58.8714607Z       "gcPolicy": [
+2026-12-11T20:11:58.8715226Z         {
+2026-12-11T20:11:58.8715718Z           "all": false,
+2026-12-11T20:11:58.8716345Z           "filter": [
+2026-12-11T20:11:58.8717077Z             "type==source.local",
+2026-12-11T20:11:58.8717874Z             "type==exec.cachemount",
+2026-12-11T20:11:58.8718882Z             "type==source.git.checkout"
+2026-12-11T20:11:58.8719805Z           ],
+2026-12-11T20:11:58.8720428Z           "keepDuration": "48h0m0s",
+2026-12-11T20:11:58.8721197Z           "maxUsedSpace": "1.93GiB"
+2026-12-11T20:11:58.8721986Z         },
+2026-12-11T20:11:58.8722532Z         {
+2026-12-11T20:11:58.8723094Z           "all": false,
+2026-12-11T20:11:58.8723761Z           "keepDuration": "1440h0m0s",
+2026-12-11T20:11:58.8724825Z           "reservedSpace": "13.97GiB",
+2026-12-11T20:11:58.8725574Z           "maxUsedSpace": "108GiB",
+2026-12-11T20:11:58.8726455Z           "minFreeSpace": "27.01GiB"
+2026-12-11T20:11:58.8727452Z         },
+2026-12-11T20:11:58.8728138Z         {
+2026-12-11T20:11:58.8728770Z           "all": false,
+2026-12-11T20:11:58.8729450Z           "reservedSpace": "13.97GiB",
+2026-12-11T20:11:58.8730315Z           "maxUsedSpace": "108GiB",
+2026-12-11T20:11:58.8731351Z           "minFreeSpace": "27.01GiB"
+2026-12-11T20:11:58.8732198Z         },
+2026-12-11T20:11:58.8732787Z         {
+2026-12-11T20:11:58.8733443Z           "all": true,
+2026-12-11T20:11:58.8734395Z           "reservedSpace": "13.97GiB",
+2026-12-11T20:11:58.8735315Z           "maxUsedSpace": "108GiB",
+2026-12-11T20:11:58.8736168Z           "minFreeSpace": "27.01GiB"
+2026-12-11T20:11:58.8736883Z         }
+2026-12-11T20:11:58.8737362Z       ]
+2026-12-11T20:11:58.8737825Z     }
+2026-12-11T20:11:58.8738285Z   ],
+2026-12-11T20:11:58.8738750Z   "name": "default",
+2026-12-11T20:11:58.8739310Z   "driver": "docker"
+2026-12-11T20:11:58.8739844Z }
+2026-12-11T20:11:58.8740976Z ##[endgroup]
+2026-12-11T20:11:58.9929622Z [command]/usr/bin/docker buildx build --cache-from type=gha --cache-to type=gha,mode=max --file go_based_scraper/Dockerfile.scraper --iidfile /home/runner/work/_temp/docker-actions-toolkit-EgXOfI/build-iidfile-25011713a6.txt --tag confnotifier:go --load --metadata-file /home/runner/work/_temp/docker-actions-toolkit-EgXOfI/build-metadata-15d92768c0.json .
+2026-12-11T20:11:59.2249458Z #0 building with "default" instance using docker driver
+2026-12-11T20:11:59.2249926Z 
+2026-12-11T20:11:59.2250114Z #1 [internal] load build definition from Dockerfile.scraper
+2026-12-11T20:11:59.2250476Z #1 transferring dockerfile: 2.32kB done
+2026-12-11T20:11:59.2250776Z #1 DONE 0.0s
+2026-12-11T20:11:59.2250909Z 
+2026-12-11T20:11:59.2251091Z #2 [auth] library/golang:pull token for registry-1.docker.io
+2026-12-11T20:11:59.3754724Z #2 DONE 0.0s
+2026-12-11T20:11:59.3755061Z 
+2026-12-11T20:11:59.3755290Z #3 [auth] library/debian:pull token for registry-1.docker.io
+2026-12-11T20:11:59.3755650Z #3 DONE 0.0s
+2026-12-11T20:11:59.3755824Z 
+2026-12-11T20:11:59.3756111Z #4 [internal] load metadata for docker.io/library/golang:1.26-bookworm
+2026-12-11T20:12:00.7558212Z #4 DONE 1.7s
+2026-12-11T20:12:00.7558691Z 
+2026-12-11T20:12:00.7558883Z #5 [internal] load metadata for docker.io/library/debian:bookworm-slim
+2026-12-11T20:12:02.6775375Z #5 DONE 3.6s
+2026-12-11T20:12:02.8470935Z 
+2026-12-11T20:12:02.8471645Z #6 [internal] load .dockerignore
+2026-12-11T20:12:02.8472095Z #6 transferring context: 2B done
+2026-12-11T20:12:02.8472301Z #6 DONE 0.0s
+2026-12-11T20:12:02.8472386Z 
+2026-12-11T20:12:02.8472458Z #7 [internal] load build context
+2026-12-11T20:12:02.8472611Z #7 DONE 0.0s
+2026-12-11T20:12:02.8472695Z 
+2026-12-11T20:12:02.8472993Z #8 [stage-1 1/6] FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+2026-12-11T20:12:02.8474111Z #8 resolve docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e done
+2026-12-11T20:12:02.8474672Z #8 DONE 0.0s
+2026-12-11T20:12:02.8474874Z 
+2026-12-11T20:12:02.8475109Z #9 [builder 1/6] FROM docker.io/library/golang:1.26-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+2026-12-11T20:12:02.8475608Z #9 resolve docker.io/library/golang:1.26-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff done
+2026-12-11T20:12:02.8475946Z #9 DONE 0.0s
+2026-12-11T20:12:02.8476024Z 
+2026-12-11T20:12:02.8476138Z #10 importing cache manifest from gha:2425092796793224938
+2026-12-11T20:12:02.9714346Z #10 DONE 0.3s
+2026-12-11T20:12:03.1625324Z 
+2026-12-11T20:12:03.1627075Z #7 [internal] load build context
+2026-12-11T20:12:03.1627479Z #7 transferring context: 631.72kB 0.0s done
+2026-12-11T20:12:03.1627880Z #7 DONE 0.0s
+2026-12-11T20:12:03.1628002Z 
+2026-12-11T20:12:03.1628374Z #9 [builder 1/6] FROM docker.io/library/golang:1.26-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+2026-12-11T20:12:03.1629044Z #9 sha256:5f4b2ce461d7f6839da41995873f72216d6c7cd163602284140eabb33c791f8a 126B / 126B 0.1s done
+2026-12-11T20:12:03.1629987Z #9 sha256:c47c3303b1366b81636a10ea5346d0373fdfc43f512a0221b170c41406674d1c 0B / 67.53MB 0.2s
+2026-12-11T20:12:03.3139461Z #9 sha256:c47c3303b1366b81636a10ea5346d0373fdfc43f512a0221b170c41406674d1c 35.65MB / 67.53MB 0.3s
+2026-12-11T20:12:03.3159076Z #9 sha256:20f086dad8ac15c25e2462d1a567b6d949749677258db8cd7721bf0b5909edd4 0B / 92.76MB 0.2s
+2026-12-11T20:12:03.3160230Z #9 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 0B / 64.43MB 0.2s
+2026-12-11T20:12:03.3161443Z #9 sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67 0B / 23.87MB 0.2s
+2026-12-11T20:12:03.4641529Z #9 sha256:c47c3303b1366b81636a10ea5346d0373fdfc43f512a0221b170c41406674d1c 67.53MB / 67.53MB 0.5s
+2026-12-11T20:12:03.4644523Z #9 sha256:20f086dad8ac15c25e2462d1a567b6d949749677258db8cd7721bf0b5909edd4 15.73MB / 92.76MB 0.3s
+2026-12-11T20:12:03.4645377Z #9 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 22.02MB / 64.43MB 0.3s
+2026-12-11T20:12:03.4646216Z #9 sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67 23.87MB / 23.87MB 0.3s
+2026-12-11T20:12:03.6129903Z #9 sha256:20f086dad8ac15c25e2462d1a567b6d949749677258db8cd7721bf0b5909edd4 61.87MB / 92.76MB 0.5s
+2026-12-11T20:12:03.6130402Z #9 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 64.43MB / 64.43MB 0.5s
+2026-12-11T20:12:03.7630822Z #9 sha256:20f086dad8ac15c25e2462d1a567b6d949749677258db8cd7721bf0b5909edd4 85.98MB / 92.76MB 0.6s
+2026-12-11T20:12:03.8892814Z #9 sha256:20f086dad8ac15c25e2462d1a567b6d949749677258db8cd7721bf0b5909edd4 92.76MB / 92.76MB 0.8s
+2026-12-11T20:12:03.8893587Z #9 sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67 23.87MB / 23.87MB 0.6s done
+2026-12-11T20:12:04.0408549Z #9 sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b 35.65MB / 48.53MB 0.2s
+2026-12-11T20:12:04.1911620Z #9 sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b 48.53MB / 48.53MB 0.3s
+2026-12-11T20:12:04.3402958Z #9 sha256:c47c3303b1366b81636a10ea5346d0373fdfc43f512a0221b170c41406674d1c 67.53MB / 67.53MB 1.0s done
+2026-12-11T20:12:04.8924138Z #9 sha256:20f086dad8ac15c25e2462d1a567b6d949749677258db8cd7721bf0b5909edd4 92.76MB / 92.76MB 1.9s done
+2026-12-11T20:12:04.8925359Z #9 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 64.43MB / 64.43MB 1.9s done
+2026-12-11T20:12:05.1340486Z #9 sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b 48.53MB / 48.53MB 1.0s done
+2026-12-11T20:12:05.1341224Z #9 extracting sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b
+2026-12-11T20:12:05.8838720Z #9 extracting sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b 0.9s done
+2026-12-11T20:12:05.8839755Z #9 extracting sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67
+2026-12-11T20:12:06.1840355Z #9 extracting sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67 0.3s done
+2026-12-11T20:12:06.1841316Z #9 extracting sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8
+2026-12-11T20:12:07.0606811Z #9 extracting sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 1.0s done
+2026-12-11T20:12:07.0607202Z #9 DONE 4.1s
+2026-12-11T20:12:07.0607277Z 
+2026-12-11T20:12:07.0608172Z #11 [stage-1 2/6] RUN apt-get update     && apt-get install -y --no-install-recommends         ca-certificates curl gnupg     && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb     && apt-get install -y --no-install-recommends /tmp/chrome.deb     && rm -f /tmp/chrome.deb     && rm -rf /var/lib/apt/lists/*
+2026-12-11T20:12:07.0609589Z #11 sha256:fb6159142def25efa7b8d1ce5878635d58f92bd4b5a3d96b5e3ad336550c1b7f 206.57MB / 276.66MB 3.9s
+2026-12-11T20:12:07.0610319Z #11 sha256:b1dd3d113aab1041fd80cc61d9db7ffbc058f756bf46fc149a0d9aa8b85935f4 28.25MB / 28.25MB 1.9s done
+2026-12-11T20:12:07.0610970Z #11 extracting sha256:b1dd3d113aab1041fd80cc61d9db7ffbc058f756bf46fc149a0d9aa8b85935f4 0.7s done
+2026-12-11T20:12:07.2341770Z #11 sha256:fb6159142def25efa7b8d1ce5878635d58f92bd4b5a3d96b5e3ad336550c1b7f 225.44MB / 276.66MB 4.2s
+2026-12-11T20:12:07.5339727Z #11 sha256:fb6159142def25efa7b8d1ce5878635d58f92bd4b5a3d96b5e3ad336550c1b7f 244.32MB / 276.66MB 4.5s
+2026-12-11T20:12:07.8340606Z #11 sha256:fb6159142def25efa7b8d1ce5878635d58f92bd4b5a3d96b5e3ad336550c1b7f 263.19MB / 276.66MB 4.8s
+2026-12-11T20:12:09.4948384Z #11 sha256:fb6159142def25efa7b8d1ce5878635d58f92bd4b5a3d96b5e3ad336550c1b7f 276.66MB / 276.66MB 6.3s done
+2026-12-11T20:12:09.4950731Z #11 extracting sha256:fb6159142def25efa7b8d1ce5878635d58f92bd4b5a3d96b5e3ad336550c1b7f
+2026-12-11T20:12:11.6023023Z #11 ...
+2026-12-11T20:12:11.6026763Z 
+2026-12-11T20:12:11.6032376Z #9 [builder 1/6] FROM docker.io/library/golang:1.26-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+2026-12-11T20:12:11.6033589Z #9 extracting sha256:20f086dad8ac15c25e2462d1a567b6d949749677258db8cd7721bf0b5909edd4 1.8s done
+2026-12-11T20:12:11.6035173Z #9 extracting sha256:c47c3303b1366b81636a10ea5346d0373fdfc43f512a0221b170c41406674d1c 2.8s done
+2026-12-11T20:12:11.6035619Z #9 DONE 8.6s
+2026-12-11T20:12:11.7619469Z 
+2026-12-11T20:12:11.7625022Z #9 [builder 1/6] FROM docker.io/library/golang:1.26-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+2026-12-11T20:12:11.7625871Z #9 extracting sha256:5f4b2ce461d7f6839da41995873f72216d6c7cd163602284140eabb33c791f8a 0.1s done
+2026-12-11T20:12:11.7626492Z #9 extracting sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1 0.1s done
+2026-12-11T20:12:11.7626933Z #9 DONE 8.8s
+2026-12-11T20:12:11.7627051Z 
+2026-12-11T20:12:11.7627981Z #11 [stage-1 2/6] RUN apt-get update     && apt-get install -y --no-install-recommends         ca-certificates curl gnupg     && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb     && apt-get install -y --no-install-recommends /tmp/chrome.deb     && rm -f /tmp/chrome.deb     && rm -rf /var/lib/apt/lists/*
+2026-12-11T20:12:11.9138081Z #11 ...
+2026-12-11T20:12:11.9138334Z 
+2026-12-11T20:12:11.9138415Z #12 [builder 2/6] WORKDIR /src
+2026-12-11T20:12:12.5105510Z #12 ...
+2026-12-11T20:12:12.5106015Z 
+2026-12-11T20:12:12.5111320Z #11 [stage-1 2/6] RUN apt-get update     && apt-get install -y --no-install-recommends         ca-certificates curl gnupg     && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb     && apt-get install -y --no-install-recommends /tmp/chrome.deb     && rm -f /tmp/chrome.deb     && rm -rf /var/lib/apt/lists/*
+2026-12-11T20:12:12.5112970Z #11 extracting sha256:fb6159142def25efa7b8d1ce5878635d58f92bd4b5a3d96b5e3ad336550c1b7f 3.2s done
+2026-12-11T20:12:12.5113721Z #11 DONE 9.5s
+2026-12-11T20:12:12.6616228Z 
+2026-12-11T20:12:12.6617079Z #13 [stage-1 3/6] RUN groupadd --gid 65532 nonroot     && useradd --uid 65532 --gid 65532 --create-home --shell /usr/sbin/nologin nonroot
+2026-12-11T20:12:12.7721990Z #13 0.261 useradd warning: nonroot's uid 65532 outside of the UID_MIN 1000 and UID_MAX 60000 range.
+2026-12-11T20:12:20.1724335Z #13 ...
+2026-12-11T20:12:20.1724761Z 
+2026-12-11T20:12:20.1724955Z #12 [builder 2/6] WORKDIR /src
+2026-12-11T20:12:20.1725167Z #12 DONE 8.4s
+2026-12-11T20:12:20.3395040Z 
+2026-12-11T20:12:20.3396238Z #13 [stage-1 3/6] RUN groupadd --gid 65532 nonroot     && useradd --uid 65532 --gid 65532 --create-home --shell /usr/sbin/nologin nonroot
+2026-12-11T20:12:20.3396847Z #13 DONE 7.7s
+2026-12-11T20:12:20.3396971Z 
+2026-12-11T20:12:20.3397076Z #14 [stage-1 4/6] WORKDIR /app
+2026-12-11T20:12:20.3397314Z #14 DONE 0.0s
+2026-12-11T20:12:20.3397431Z 
+2026-12-11T20:12:20.3397639Z #15 [builder 3/6] COPY go_based_scraper/go.mod go_based_scraper/go.sum ./
+2026-12-11T20:12:20.3397983Z #15 DONE 0.0s
+2026-12-11T20:12:20.3398089Z 
+2026-12-11T20:12:20.3398213Z #16 [builder 4/6] RUN go mod download
+2026-12-11T20:12:28.5139627Z #16 DONE 8.3s
+2026-12-11T20:12:28.6646940Z 
+2026-12-11T20:12:28.6647714Z #17 [builder 5/6] COPY go_based_scraper/ ./
+2026-12-11T20:12:28.6845954Z #17 DONE 0.2s
+2026-12-11T20:12:28.8353630Z 
+2026-12-11T20:12:28.8354473Z #18 [builder 6/6] RUN CGO_ENABLED=0 go build -o confnotifier ./cmd/confnotifier
+2026-12-11T20:13:08.3607333Z #18 DONE 39.7s
+2026-12-11T20:13:08.5487679Z 
+2026-12-11T20:13:08.5488304Z #19 [stage-1 5/6] COPY --from=builder /src/confnotifier .
+2026-12-11T20:13:08.7813025Z #19 DONE 0.4s
+2026-12-11T20:13:08.9420021Z 
+2026-12-11T20:13:08.9420729Z #20 [stage-1 6/6] COPY config ./config
+2026-12-11T20:13:08.9421103Z #20 DONE 0.0s
+2026-12-11T20:13:08.9421235Z 
+2026-12-11T20:13:08.9421489Z #21 exporting to image
+2026-12-11T20:13:08.9421775Z #21 exporting layers
+2026-12-11T20:13:10.0831469Z #21 exporting layers 1.3s done
+2026-12-11T20:13:10.2503888Z #21 exporting manifest sha256:540d01192b5ce0e04d871681537780b8835e9d82b13c9c6808df6d8c46ba7697 done
+2026-12-11T20:13:10.2505903Z #21 exporting config sha256:d19964f3f3c938701204385d70745efb3e25acf7a54ce94ad8e1ccf584902113 done
+2026-12-11T20:13:10.2506687Z #21 exporting attestation manifest sha256:b85dbe401065f5415f7ce9ce013f9ec52ea5b7a8002ef5fc66164a2c7fb77c61 done
+2026-12-11T20:13:10.2507336Z #21 exporting manifest list sha256:82d637887c9090db0e807791b9d9ecd1ef50e2cd3523ea0c53040831446046a1 done
+2026-12-11T20:13:10.2507661Z #21 naming to docker.io/library/confnotifier:go done
+2026-12-11T20:13:10.2507884Z #21 unpacking to docker.io/library/confnotifier:go
+2026-12-11T20:13:10.2683249Z #21 unpacking to docker.io/library/confnotifier:go 0.2s done
+2026-12-11T20:13:10.4292074Z #21 DONE 1.5s
+2026-12-11T20:13:10.4292338Z 
+2026-12-11T20:13:10.4292455Z #22 exporting to GitHub Actions Cache
+2026-12-11T20:13:10.4292814Z #22 preparing build cache for export
+2026-12-11T20:13:23.2582813Z #22 preparing build cache for export 13.0s done
+2026-12-11T20:13:23.2583246Z #22 sending cache export
+2026-12-11T20:13:23.4906976Z #22 writing layer sha256:05c6b5a74b7a56f5e8ba1fe214e81b3aeae78b3d0389ac362e366e778d305922
+2026-12-11T20:13:23.6486275Z #22 writing layer sha256:05c6b5a74b7a56f5e8ba1fe214e81b3aeae78b3d0389ac362e366e778d305922 0.3s done
+2026-12-11T20:13:23.8526699Z #22 writing layer sha256:5d2faaa0c665172b0bae206adce250e5ade9251f7e742a90ff83b48d0a0abe7f
+2026-12-11T20:13:35.4336262Z #22 writing layer sha256:5d2faaa0c665172b0bae206adce250e5ade9251f7e742a90ff83b48d0a0abe7f 11.6s done
+2026-12-11T20:13:35.5336470Z #22 writing layer sha256:6a8c5e21e0896a756915995084a57008c167fa2ec71cecdee4665be937ace961
+2026-12-11T20:13:35.8415261Z #22 writing layer sha256:6a8c5e21e0896a756915995084a57008c167fa2ec71cecdee4665be937ace961 0.3s done
+2026-12-11T20:13:36.0418614Z #22 writing layer sha256:7a81ce7eac5cd1cc74bb5e41334f106392bec212cfa6639bcce9e8f5e38e2381
+2026-12-11T20:13:36.1915773Z #22 writing layer sha256:7a81ce7eac5cd1cc74bb5e41334f106392bec212cfa6639bcce9e8f5e38e2381 0.3s done
+2026-12-11T20:13:36.3957930Z #22 writing layer sha256:94f3501086d31cb2f87a2f4d0cbd7dfbdb713dfde3d9dac5fd32bc120516b1c1
+2026-12-11T20:13:36.6640053Z #22 writing layer sha256:94f3501086d31cb2f87a2f4d0cbd7dfbdb713dfde3d9dac5fd32bc120516b1c1 0.4s done
+2026-12-11T20:13:36.8602621Z #22 writing layer sha256:9b5eb6d6162d78bbe1d98a1486f1fa1609a4b8450320d8931aa113ad7e082781
+2026-12-11T20:13:39.6330919Z #22 writing layer sha256:9b5eb6d6162d78bbe1d98a1486f1fa1609a4b8450320d8931aa113ad7e082781 2.9s done
+2026-12-11T20:13:39.8308011Z #22 writing layer sha256:a0414b3a0d2e146fb6a793e1741e9578dd98706e922d9bcc2224fc54e7c6b811
+2026-12-11T20:13:52.8232841Z #22 writing layer sha256:a0414b3a0d2e146fb6a793e1741e9578dd98706e922d9bcc2224fc54e7c6b811 13.1s done
+2026-12-11T20:13:53.0229445Z #22 writing layer sha256:b06f952eb0a7ce5fb3fef648d9926a98961f6ea5de28203f3d5de12956591b49
+2026-12-11T20:13:53.0600593Z #22 writing layer sha256:b06f952eb0a7ce5fb3fef648d9926a98961f6ea5de28203f3d5de12956591b49 0.2s done
+2026-12-11T20:13:53.2765973Z #22 writing layer sha256:ca49555a85fafcf69493a3c6d8c17f2fe7eca7981178712adbd6d17755716d66
+2026-12-11T20:13:53.5680030Z #22 writing layer sha256:ca49555a85fafcf69493a3c6d8c17f2fe7eca7981178712adbd6d17755716d66 0.3s done
+2026-12-11T20:13:54.0745969Z #22 sending cache export 30.8s done
+2026-12-11T20:13:54.0746670Z #22 DONE 43.8s
+2026-12-11T20:13:54.1153169Z 
+2026-12-11T20:13:54.1153831Z #23 resolving provenance for metadata file
+2026-12-11T20:13:54.1154354Z #23 DONE 0.0s
+2026-12-11T20:13:54.1272273Z ##[group]ImageID
+2026-12-11T20:13:54.1272836Z sha256:82d637887c9090db0e807791b9d9ecd1ef50e2cd3523ea0c53040831446046a1
+2026-12-11T20:13:54.1273544Z ##[endgroup]
+2026-12-11T20:13:54.1273943Z ##[group]Digest
+2026-12-11T20:13:54.1274443Z sha256:82d637887c9090db0e807791b9d9ecd1ef50e2cd3523ea0c53040831446046a1
+2026-12-11T20:13:54.1275079Z ##[endgroup]
+2026-12-11T20:13:54.1294983Z ##[group]Metadata
+2026-12-11T20:13:54.1296508Z {
+2026-12-11T20:13:54.1296848Z   "buildx.build.provenance": {
+2026-12-11T20:13:54.1297147Z     "builder": {
+2026-12-11T20:13:54.1297404Z       "id": ""
+2026-12-11T20:13:54.1297623Z     },
+2026-12-11T20:13:54.1297985Z     "buildType": "https://mobyproject.org/buildkit@v1",
+2026-12-11T20:13:54.1298373Z     "materials": [
+2026-12-11T20:13:54.1298607Z       {
+2026-12-11T20:13:54.1298908Z         "uri": "pkg:docker/debian@bookworm-slim?platform=linux%2Famd64",
+2026-12-11T20:13:54.1299259Z         "digest": {
+2026-12-11T20:13:54.1299643Z           "sha256": "e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+2026-12-11T20:13:54.1300040Z         }
+2026-12-11T20:13:54.1300254Z       },
+2026-12-11T20:13:54.1300475Z       {
+2026-12-11T20:13:54.1300754Z         "uri": "pkg:docker/golang@1.26-bookworm?platform=linux%2Famd64",
+2026-12-11T20:13:54.1301100Z         "digest": {
+2026-12-11T20:13:54.1301465Z           "sha256": "3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
+2026-12-11T20:13:54.1301851Z         }
+2026-12-11T20:13:54.1302052Z       }
+2026-12-11T20:13:54.1302227Z     ],
+2026-12-11T20:13:54.1302429Z     "invocation": {
+2026-12-11T20:13:54.1302685Z       "configSource": {
+2026-12-11T20:13:54.1302996Z         "entryPoint": "Dockerfile.scraper"
+2026-12-11T20:13:54.1303328Z       },
+2026-12-11T20:13:54.1303564Z       "parameters": {
+2026-12-11T20:13:54.1303821Z         "frontend": "dockerfile.v0",
+2026-12-11T20:13:54.1304091Z         "locals": [
+2026-12-11T20:13:54.1304839Z           {
+2026-12-11T20:13:54.1305038Z             "name": "context"
+2026-12-11T20:13:54.1305299Z           },
+2026-12-11T20:13:54.1305519Z           {
+2026-12-11T20:13:54.1305720Z             "name": "dockerfile"
+2026-12-11T20:13:54.1305997Z           }
+2026-12-11T20:13:54.1306178Z         ]
+2026-12-11T20:13:54.1306347Z       },
+2026-12-11T20:13:54.1306488Z       "environment": {
+2026-12-11T20:13:54.1306636Z         "platform": "linux/amd64"
+2026-12-11T20:13:54.1306806Z       }
+2026-12-11T20:13:54.1307207Z     }
+2026-12-11T20:13:54.1307325Z   },
+2026-12-11T20:13:54.1307527Z   "buildx.build.ref": "default/default/uh7ibuvpycgyjtwtoar6uwpan",
+2026-12-11T20:13:54.1307780Z   "containerimage.descriptor": {
+2026-12-11T20:13:54.1307998Z     "mediaType": "application/vnd.oci.image.index.v1+json",
+2026-12-11T20:13:54.1308431Z     "digest": "sha256:82d637887c9090db0e807791b9d9ecd1ef50e2cd3523ea0c53040831446046a1",
+2026-12-11T20:13:54.1308696Z     "size": 856
+2026-12-11T20:13:54.1308832Z   },
+2026-12-11T20:13:54.1328135Z   "containerimage.digest": "sha256:82d637887c9090db0e807791b9d9ecd1ef50e2cd3523ea0c53040831446046a1",
+2026-12-11T20:13:54.1328551Z   "image.name": "docker.io/library/confnotifier:go"
+2026-12-11T20:13:54.1328757Z }
+2026-12-11T20:13:54.1329066Z ##[endgroup]
+2026-12-11T20:13:54.1329314Z ##[group]Reference
+2026-12-11T20:13:54.1329473Z default/default/uh7ibuvpycgyjtwtoar6uwpan
+2026-12-11T20:13:54.1329887Z ##[endgroup]
+2026-12-11T20:13:54.1330228Z ##[group]Check build summary support
+2026-12-11T20:13:54.1330755Z Build summary supported!
+2026-12-11T20:13:54.1331134Z ##[endgroup]

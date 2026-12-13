@@ -2,6 +2,8 @@ package discovery
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -10,6 +12,9 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
+
+// errNoBrowser means no Chrome binary was found at any known path.
+var errNoBrowser = errors.New("browser unavailable: no Chrome binary found")
 
 // browserTimeout bounds a full page-load+render cycle.
 const browserTimeout = 60 * time.Second
@@ -65,18 +70,21 @@ Object.defineProperty(navigator, 'languages', {get: () => ['en-US', 'en']});
 // or the page fails to render, so the caller can fall back to earlier tiers.
 func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) {
 	if b.chromePath == "" || !chromeExists(b.chromePath) {
-		return "", nil
+		return "", errNoBrowser
 	}
 
 	// execCtx allocates Chrome with stealth flags; ctx attaches a page session.
-	execCtx, cancelExec := chromedp.NewExecAllocator(ctx,
+	// Start from chromedp's defaults: they carry --headless, --no-first-run and
+	// --remote-debugging-port. Without them Chrome opens a *headful* window,
+	// which hangs or fails on a machine with no display (CI, containers).
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.Flag("disable-blink-features", "AutomationControlled"),
 		chromedp.Flag("no-sandbox", true),
-		chromedp.Flag("disable-dev-shm-usage", true),
 		chromedp.Flag("disable-gpu", true),
 		chromedp.Flag("window-size", "1920,1080"),
 		chromedp.UserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"),
 	)
+	execCtx, cancelExec := chromedp.NewExecAllocator(ctx, opts...)
 	defer cancelExec()
 
 	ctx, cancel := chromedp.NewContext(execCtx)
@@ -87,14 +95,14 @@ func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) 
 
 	// Inject the stealth script into every new document before navigation.
 	if _, err := chromedp.Run(toCtx, injectStealth(toCtx)); err != nil {
-		return "", nil
+		return "", fmt.Errorf("browser stealth: %w", err)
 	}
 
 	if _, err := chromedp.Run(toCtx, chromedp.Steps(
 		chromedp.Navigate(url),
 		chromedp.WaitReady(chromedp.CSS("body")),
 	)); err != nil {
-		return "", nil
+		return "", fmt.Errorf("browser navigate: %w", err)
 	}
 
 	// Cloudflare "confirm you are human" challenges auto-resolve after a short
@@ -106,7 +114,7 @@ func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) 
 		finalURL, _ := chromedp.Run[string](toCtx, chromedp.Evaluate[string](`location.href`))
 		body, err := chromedp.Run[string](toCtx, chromedp.Evaluate[string](`document.documentElement.outerHTML`))
 		if err != nil {
-			return "", nil
+			return "", fmt.Errorf("browser evaluate: %w", err)
 		}
 		// Challenge cleared AND we're past the challenge path → real page.
 		if !isCloudflareChallenge(body) && !strings.Contains(finalURL, "__cf_chl") {
@@ -126,7 +134,7 @@ func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) 
 			}
 		}
 		if time.Now().After(deadline) {
-			return "", nil
+			return "", fmt.Errorf("browser: challenge not cleared within %s", browserChallengeBudget)
 		}
 		// Nudge: scroll twice and wait for the tick to resolve.
 		if _, err := chromedp.Run(toCtx, chromedp.Steps(
@@ -141,7 +149,7 @@ func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) 
 			}),
 			chromedp.Sleep(browserChallengePause),
 		)); err != nil {
-			return "", nil
+			return "", fmt.Errorf("browser scroll: %w", err)
 		}
 	}
 }

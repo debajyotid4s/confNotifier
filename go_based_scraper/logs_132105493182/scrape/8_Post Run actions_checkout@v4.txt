@@ -1,0 +1,14 @@
+﻿2026-12-11T21:06:23.3115776Z Post job cleanup.
+2026-12-11T21:06:23.3667941Z [command]/usr/bin/git version
+2026-12-11T21:06:23.3701666Z git version 2.56.1
+2026-12-11T21:06:23.3725966Z Temporarily overriding HOME='/home/runner/work/_temp/a4528429-6e5f-4262-b0d8-b517922e2073' before making global git config changes
+2026-12-11T21:06:23.3726766Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-11T21:06:23.3729069Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/confNotifier/confNotifier
+2026-12-11T21:06:23.3763124Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-11T21:06:23.3794988Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-11T21:06:23.4044111Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-11T21:06:23.4069959Z http.https://github.com/.extraheader
+2026-12-11T21:06:23.4080291Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-11T21:06:23.4116394Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-11T21:06:23.4369471Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-11T21:06:23.4397729Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url

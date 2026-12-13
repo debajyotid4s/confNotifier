@@ -1,0 +1,34 @@
+﻿2026-12-11T20:11:56.2701174Z Current runner version: '2.338.2'
+2026-12-11T20:11:56.2721077Z ##[group]Runner Image Provisioner
+2026-12-11T20:11:56.2721745Z Hosted Compute Agent
+2026-12-11T20:11:56.2722234Z Version: 20261111.635
+2026-12-11T20:11:56.2722703Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-11T20:11:56.2723262Z Build Date: 2026-11-11T01:49:01Z
+2026-12-11T20:11:56.2723775Z Worker ID: {bad45dd4-43b8-4a8d-b1c0-697ce23276eb}
+2026-12-11T20:11:56.2724541Z Region: southcentralus
+2026-12-11T20:11:56.2724948Z Cloud: Azure
+2026-12-11T20:11:56.2725685Z ##[endgroup]
+2026-12-11T20:11:56.2726661Z ##[group]Operating System
+2026-12-11T20:11:56.2727071Z Ubuntu
+2026-12-11T20:11:56.2727515Z 26.04.1
+2026-12-11T20:11:56.2727886Z LTS
+2026-12-11T20:11:56.2728290Z ##[endgroup]
+2026-12-11T20:11:56.2728733Z ##[group]Runner Image
+2026-12-11T20:11:56.2729195Z Image: ubuntu-26.04
+2026-12-11T20:11:56.2729583Z Version: 20261129.15.1
+2026-12-11T20:11:56.2730321Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-11T20:11:56.2731470Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-11T20:11:56.2732121Z ##[endgroup]
+2026-12-11T20:11:56.2732947Z ##[group]GITHUB_TOKEN Permissions
+2026-12-11T20:11:56.2734384Z Contents: read
+2026-12-11T20:11:56.2734855Z Metadata: read
+2026-12-11T20:11:56.2735261Z Packages: read
+2026-12-11T20:11:56.2735662Z ##[endgroup]
+2026-12-11T20:11:56.2737418Z Secret source: Actions
+2026-12-11T20:11:56.2738110Z Cache mode: write
+2026-12-11T20:11:56.2738620Z Prepare workflow directory
+2026-12-11T20:11:56.2963320Z Prepare all required actions
+2026-12-11T20:11:56.2996959Z Getting action download info
+2026-12-11T20:11:56.6342122Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-11T20:11:56.6975095Z Download action repository 'docker/build-push-action@v6' (SHA:10e90e3645eae34f1e60eeb005ba3a3d33f178e8)
+2026-12-11T20:11:57.2860675Z Complete job name: scrape

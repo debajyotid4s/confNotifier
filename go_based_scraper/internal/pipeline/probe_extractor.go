@@ -43,9 +43,12 @@ func NewProbeExtractor(browser *discovery.BrowserFetcher, client *extract.Client
 // Extract fetches a URL's page text through the HTTP tiers, escalating to the
 // rendered browser tier when the cheap body is empty or a challenge shell.
 func (e *ProbeExtractor) Extract(ctx context.Context, url string) (string, error) {
-	body := e.probe.FetchForExtraction(ctx, url)
+	body, err := e.probe.FetchForExtraction(ctx, url)
+	if err != nil {
+		return "", fmt.Errorf("fetch %s: %w", url, err)
+	}
 	if strings.TrimSpace(body) == "" {
-		return "", fmt.Errorf("fetch %s: no usable body after HTTP+browser tiers", url)
+		return "", fmt.Errorf("fetch %s: empty page text", url)
 	}
 	return body, nil
 }

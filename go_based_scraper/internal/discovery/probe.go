@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -168,18 +169,33 @@ func (p *TieredProbe) Raw(ctx context.Context, url string) string {
 
 // FetchForExtraction returns a usable page text, escalating to the headless
 // browser when the cheap HTTP body is empty or a JS/challenge shell. HTML is
-// reduced to text here: the extractor's prompt expects prose, not markup. An
-// empty string means no tier produced a real page, so the caller retries later.
-func (p *TieredProbe) FetchForExtraction(ctx context.Context, url string) string {
-	if body, _ := p.http.fetchBody(ctx, url); body != "" && !LooksLikeShell(body) {
-		return stripHTML(body)
+// reduced to text here: the extractor's prompt expects prose, not markup.
+//
+// The error names both tiers, so a page that never extracts is diagnosable
+// from the pipeline log instead of a generic "no usable body".
+func (p *TieredProbe) FetchForExtraction(ctx context.Context, url string) (string, error) {
+	body, httpErr := p.http.fetchBody(ctx, url)
+	if body != "" && !LooksLikeShell(body) {
+		return stripHTML(body), nil
 	}
-	if p.browser != nil {
-		if body, err := p.browser.fetch(ctx, url); err == nil && body != "" {
-			return body
-		}
+	httpWhy := "no body"
+	if body != "" {
+		httpWhy = "page is a JS/challenge shell"
+	} else if httpErr != nil {
+		httpWhy = httpErr.Error()
 	}
-	return ""
+	if p.browser == nil {
+		return "", fmt.Errorf("http tier: %s; browser tier: unavailable", httpWhy)
+	}
+	rendered, err := p.browser.fetch(ctx, url)
+	if err == nil && rendered != "" {
+		return rendered, nil
+	}
+	browserWhy := "empty body"
+	if err != nil {
+		browserWhy = err.Error()
+	}
+	return "", fmt.Errorf("http tier: %s; browser tier: %s", httpWhy, browserWhy)
 }
 
 // verified returns the first body verifying as year, escalating tiers.

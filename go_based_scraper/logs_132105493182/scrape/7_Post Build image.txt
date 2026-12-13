@@ -1,0 +1,23 @@
+﻿2026-12-11T21:06:21.9681375Z Post job cleanup.
+2026-12-11T21:06:22.1146390Z ##[group]Generating build summary
+2026-12-11T21:06:22.1155860Z (node:10969) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-11T21:06:22.1156375Z exporting build record to /home/runner/work/_temp/docker-actions-toolkit-DmYDEM/export
+2026-12-11T21:06:22.1184850Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-11T21:06:22.2510769Z [command]/usr/bin/docker buildx history export --builder default --output /home/runner/work/_temp/docker-actions-toolkit-DmYDEM/export/debajyotid4s~confNotifier~UH7IBU.dockerbuild uh7ibuvpycgyjtwtoar6uwpan --finalize
+2026-12-11T21:06:22.3405723Z Build record written to /home/runner/work/_temp/docker-actions-toolkit-DmYDEM/export/debajyotid4s~confNotifier~UH7IBU.dockerbuild (36.01 KB)
+2026-12-11T21:06:22.3419870Z Uploading debajyotid4s~confNotifier~UH7IBU.dockerbuild to blob storage
+2026-12-11T21:06:22.6142967Z Beginning upload of artifact content to blob storage
+2026-12-11T21:06:22.6196647Z (node:10969) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-11T21:06:22.6202703Z Uploaded bytes 36875
+2026-12-11T21:06:22.7990885Z Finished uploading artifact content to blob storage!
+2026-12-11T21:06:22.7993664Z SHA256 hash of uploaded artifact is 97cf85b36e672c81343c1751e011b984dcbcd3ba5874b207fe35fd83ead43e69
+2026-12-11T21:06:22.7994725Z Finalizing artifact upload
+2026-12-11T21:06:23.2931711Z Artifact successfully finalized (16569662267)
+2026-12-11T21:06:23.2932713Z Artifact download URL: https://github.com/debajyotid4s/confNotifier/actions/runs/48866229238/artifacts/16569662267
+2026-12-11T21:06:23.2948694Z Writing summary
+2026-12-11T21:06:23.2957920Z ##[endgroup]
+2026-12-11T21:06:23.2958418Z ##[group]Removing temp folder /home/runner/work/_temp/docker-actions-toolkit-EgXOfI
+2026-12-11T21:06:23.2962169Z ##[endgroup]
+2026-12-11T21:06:23.2962563Z ##[group]Post cache
+2026-12-11T21:06:23.2964396Z State not set
+2026-12-11T21:06:23.2964694Z ##[endgroup]
