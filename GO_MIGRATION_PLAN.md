@@ -245,7 +245,7 @@ confnotifier healthcheck                          # for container HEALTHCHECK (n
 | Image | Base | Contains | Runs |
 |---|---|---|---|
 | `confnotifier-api` | distroless static, non-root | the one static binary | `api`, plus `notify` and `remind` in Actions (no browser needed) |
-| `confnotifier-scraper` | Debian slim, non-root | binary + Chromium + curl | `scrape`, `verify` |
+| `confnotifier-scraper` | Ubuntu 24.04, non-root | binary + Chromium + curl | `scrape`, `verify` |
 
 Both are built in CI and pushed to GitHub Container Registry. Scheduled workflows run `docker run --rm <image> <subcommand>` with secrets passed as environment variables. This removes `pip install` and `playwright install` from every scheduled run, and the scheduled jobs no longer need the `/internal/*` HTTP hop.
 

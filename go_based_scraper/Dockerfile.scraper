@@ -14,12 +14,12 @@ RUN go mod download
 COPY go_based_scraper/ ./
 RUN CGO_ENABLED=0 go build -o confnotifier ./cmd/confnotifier
 
-# Final stage: Debian slim + Google Chrome.
-FROM debian:bookworm-slim
+# Final stage: Ubuntu + Google Chrome.
+FROM ubuntu:24.04
 
 # Install Google Chrome (the binary the browser tier discovers at
 # /usr/bin/google-chrome-stable). We fetch the official .deb and let apt resolve
-# all of its shared-library dependencies from Debian's repos, rather than
+# all of its shared-library dependencies from Ubuntu's repos, rather than
 # enumerating them by hand (a fragile list that misses libdrm2/libvulkan1, for
 # example). --no-install-recommends keeps the image small.
 RUN apt-get update \
@@ -30,7 +30,7 @@ RUN apt-get update \
     && rm -f /tmp/chrome.deb \
     && rm -rf /var/lib/apt/lists/*
 
-# Create the non-root user the image drops to (Debian slim, unlike Distroless,
+# Create the non-root user the image drops to (Ubuntu, unlike Distroless,
 # has none). uid/gid 65532 matches the Distroless 'nonroot' convention.
 RUN groupadd --gid 65532 nonroot \
     && useradd --uid 65532 --gid 65532 --create-home --shell /usr/sbin/nologin nonroot
