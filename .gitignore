@@ -125,3 +125,7 @@ config/specials.json
 
 # Go build artifacts
 go_based_scraper/verify
+
+# Local tooling state and captured run logs — never committed
+.serena/
+go_based_scraper/logs_*/

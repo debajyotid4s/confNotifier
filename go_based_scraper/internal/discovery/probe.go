@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
@@ -42,7 +41,8 @@ var titleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 // Python's curl tier is folded in here — a second GET with a slightly longer
 // timeout and a different UA — rather than shelling out to the curl binary.
 type HTTPFetcher struct {
-	tiers []httpTier
+	tiers        []httpTier
+	guardPrivate bool // refuse loopback/private targets (see safeDialContext)
 }
 
 type httpTier struct {
@@ -50,24 +50,25 @@ type httpTier struct {
 	userAgent string
 }
 
-// NewHTTPFetcher builds the two-tier HTTP fetcher (requests, curl-equivalent).
+// NewHTTPFetcher builds the production fetcher: certificates verified unless
+// the host is in INSECURE_TLS_HOSTS, and no connection to a non-public address.
 func NewHTTPFetcher() *HTTPFetcher {
-	// TLS config skips verification so universities with private/self-signed
-	// certs (kuet, mist, bsmmu, etc.) are reachable — matching curl -k and the
-	// Python scraper's behavior. We scrape public conference pages, so cert
-	// trust is not a security concern here.
-	tlsConfig := &tls.Config{InsecureSkipVerify: true}
-	transport := &http.Transport{TLSClientConfig: tlsConfig}
-	http1 := &http.Client{Timeout: probeTimeout, Transport: transport}
-	http2 := &http.Client{Timeout: 15 * time.Second, Transport: transport}
-	return &HTTPFetcher{tiers: []httpTier{
-		{client: http1, userAgent: userAgent},
-		{client: http2, userAgent: userAgent + " (probe)"},
-	}}
+	return newHTTPFetcher(true, insecureTLSHostsFromEnv())
+}
+
+// NewFetcherForTest reaches loopback servers, which the production dialer
+// deliberately blocks. Test-only; exported because pipeline tests build probes.
+func NewFetcherForTest() *HTTPFetcher {
+	return newHTTPFetcher(false, nil)
 }
 
 // fetchBody runs each HTTP tier in turn and returns the first non-empty body.
 func (f *HTTPFetcher) fetchBody(ctx context.Context, url string) (string, error) {
+	if f.guardPrivate {
+		if err := guardTarget(url); err != nil {
+			return "", err
+		}
+	}
 	var lastErr error
 	for _, t := range f.tiers {
 		body, err := t.get(ctx, url)
@@ -94,6 +95,7 @@ func (t httpTier) get(ctx context.Context, url string) (string, error) {
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	resp, err := t.client.Do(req)
 	if err != nil {
+		warnUnverifiedHost(url, err)
 		return "", err
 	}
 	defer resp.Body.Close()

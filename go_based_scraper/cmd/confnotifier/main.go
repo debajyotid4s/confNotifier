@@ -11,8 +11,11 @@
 //	verify                       Run deadline verification only
 //	remind                       Send daily reminders
 //	notify-worker                Run the durable outbox delivery worker
-//	notify <action>              Send notifications (digest, bookmarks, daily)
 //	healthcheck                  One-shot probe of the running API /health
+//
+// Scheduled digests and bookmark alerts are served by the API's /internal/*
+// routes (X-Notify-Secret), exactly as the Python scheduler drives them; there
+// is no separate `notify` subcommand.
 package main
 
 import (

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"confnotifier/internal/chdetect"
 	"confnotifier/internal/store"
 )
 
@@ -16,6 +17,11 @@ type Discoverer struct {
 	browser *BrowserFetcher
 	crt     *Client
 	dryRun  bool // when true, discovery fetches and classifies but writes nothing
+
+	// Optional LLM triage for flagged homepages (see triage.go). Both nil by
+	// default, so discovery without an LLM key still records and flags.
+	triager chdetect.Triager
+	sender  chdetect.Sender
 }
 
 // SetDryRun toggles read-only discovery: discovery still runs (fetch + classify
@@ -67,8 +73,7 @@ func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
 
 	// Homepage scanning: every regular homepage, anchored through classify_link.
 	if len(regular) > 0 {
-		fetch := NewHTTPFetcher()
-		newCands, known := d.runHomepage(ctx, fetch, regular)
+		newCands, known := d.scanHomepages(ctx, regular)
 		candidates = append(candidates, newCands...)
 		_ = known
 	}
@@ -117,21 +122,6 @@ func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
 	return unique, retryURLs
 }
 
-// runHomepage scans each regular homepage and returns new candidates plus the
-// set of URLs already known (for dedup against special sources).
-func (d *Discoverer) runHomepage(ctx context.Context, fetch *HTTPFetcher, domains []string) ([]string, map[string]struct{}) {
-	known := map[string]struct{}{}
-	var out []string
-	for _, base := range domains {
-		anchors := ScanHomepage(ctx, fetch, base)
-		for _, a := range anchors {
-			out = append(out, a.URL)
-			known[canonical(a.URL)] = struct{}{}
-		}
-	}
-	return out, known
-}
-
 // runSpecial runs every special source with learned state, persists new claims,
 // and returns them plus their (url, source) rows.
 func (d *Discoverer) runSpecial(ctx context.Context, sources []Source) ([]string, [][2]string) {
@@ -144,6 +134,13 @@ func (d *Discoverer) runSpecial(ctx context.Context, sources []Source) ([]string
 	seen := map[string]struct{}{}
 
 	for _, s := range specialSources(sources) {
+		// Same cancellation rule as the homepage scan: stop between sources
+		// rather than spending the remaining budget on probes.
+		if err := ctx.Err(); err != nil {
+			d.log.Printf("discovery: special sources cancelled after %d source(s): %v",
+				len(allCands), err)
+			break
+		}
 		name := sourceKey(s)
 		state := states[name]
 		if state == nil {
@@ -187,8 +184,12 @@ func (d *Discoverer) runSpecial(ctx context.Context, sources []Source) ([]string
 	}
 
 	changed := changedStates(states, snap)
-	if _, err := stateStore.SaveAll(ctx, changed); err != nil {
-		d.log.Printf("discovery: save source state: %v", err)
+	if len(changed) > 0 && !d.dryRun {
+		if _, err := stateStore.SaveAll(ctx, changed); err != nil {
+			d.log.Printf("discovery: save source state: %v", err)
+		}
+	} else if len(changed) > 0 {
+		d.log.Printf("discovery: skipping persist of %d source state row(s) [dry-run]", len(changed))
 	}
 	return allCands, allRows
 }

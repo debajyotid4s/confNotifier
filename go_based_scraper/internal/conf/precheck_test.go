@@ -25,10 +25,17 @@ func TestExtractedDeadlines(t *testing.T) {
 		"abstract_deadline":       "2026-06-01",
 		"abstract_deadline_label": "Abstract Submission",
 		"full_paper_deadline":     "2026-07-01",
+		"camera_ready_deadline":   "not-a-date",
 	}
-	types := ExtractedDeadlines(conf)
-	if len(types) != 2 {
-		t.Errorf("expected 2 deadline types, got %d", len(types))
+	dates := ExtractedDeadlines(conf)
+	if len(dates) != 2 {
+		t.Fatalf("expected 2 parsed deadlines, got %d", len(dates))
+	}
+	if dates[0].Format("2006-01-02") != "2026-06-01" {
+		t.Errorf("first deadline = %s, want 2026-06-01", dates[0].Format("2006-01-02"))
+	}
+	if dates[1].Format("2006-01-02") != "2026-07-01" {
+		t.Errorf("second deadline = %s, want 2026-07-01", dates[1].Format("2006-01-02"))
 	}
 }
 

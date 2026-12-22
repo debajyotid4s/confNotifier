@@ -28,6 +28,14 @@ func (n telegramNotifier) SendPlain(ctx context.Context, text string) (int, erro
 	return n.t.SendPlain(ctx, text)
 }
 
+// telegramSender adapts notify.HTTPTelegram to chdetect.Sender, so a
+// homepage-change alert goes to the same channel as conference notifications.
+type telegramSender struct{ t *notify.HTTPTelegram }
+
+func (s telegramSender) SendPlain(ctx context.Context, text string) (int, error) {
+	return s.t.SendPlain(ctx, text)
+}
+
 // leaseRefreshInterval is how often a running scrape refreshes its job lease.
 // It is well under jobLeaseTTL (15m) so a long scrape never ages out its lease,
 // yet frequent enough that a crashed instance's lease is reclaimed promptly.
@@ -63,6 +71,8 @@ func runScrape() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	dryRun := hasDryRunFlag(os.Args)
+
 	p, err := store.NewPool(ctx)
 	if err != nil {
 		log.Fatalf("db pool: %v", err)
@@ -74,23 +84,32 @@ func runScrape() error {
 	// The lease is renewable: a heartbeat goroutine refreshes it on a cadence
 	// well under the TTL so a scrape that runs up to the two-hour job timeout
 	// never ages out and gets its lease stolen by a second instance.
-	holder := store.JobHolderToken()
-	acquired, err := store.AcquireJobLease(ctx, p, "scrape", holder)
-	if err != nil {
-		log.Fatalf("job lease: %v", err)
-	}
-	if !acquired {
-		log.Println("another scrape run holds the 'scrape' lease — exiting")
-		os.Exit(0)
-	}
-	leaseStop := make(chan struct{})
-	defer func() {
-		if err := store.ReleaseJobLease(ctx, p, "scrape", holder); err != nil {
-			log.Printf("release scrape job lease: %v", err)
+	//
+	// Skipped entirely in dry-run: the lease lives in the job_leases table, and
+	// a dry run must write nothing at all. Concurrency is still safe — GitHub's
+	// workflow concurrency group serialises Go scrape runs — and a dry run
+	// writes no data that could conflict with a concurrent production run.
+	if !dryRun {
+		holder := store.JobHolderToken()
+		acquired, err := store.AcquireJobLease(ctx, p, "scrape", holder)
+		if err != nil {
+			log.Fatalf("job lease: %v", err)
 		}
-	}()
-	defer close(leaseStop)
-	go leaseHeartbeat(ctx, p, "scrape", holder, leaseStop)
+		if !acquired {
+			log.Println("another scrape run holds the 'scrape' lease — exiting")
+			os.Exit(0)
+		}
+		leaseStop := make(chan struct{})
+		defer func() {
+			if err := store.ReleaseJobLease(ctx, p, "scrape", holder); err != nil {
+				log.Printf("release scrape job lease: %v", err)
+			}
+		}()
+		defer close(leaseStop)
+		go leaseHeartbeat(ctx, p, "scrape", holder, leaseStop)
+	} else {
+		log.Println("dry-run: skipping job lease (no DB writes in this mode)")
+	}
 
 	client := extract.NewClient(extract.ClientConfig{
 		BaseURL:  cfg.OpenAIBaseURL,
@@ -110,8 +129,13 @@ func runScrape() error {
 	// LLM client so DailyExhausted reflects the real budget.
 	extractor := pipeline.NewProbeExtractor(discovery.NewBrowserFetcher(""), client)
 	disc := discovery.New(p, log.Default())
+	// Homepage-change triage: when a productive homepage goes quiet, ask the
+	// model why. Shares the extraction client, so triage spend counts against
+	// the same daily budget as extraction (and MaxClassificationsPerRun caps
+	// how much of it one run can use).
+	disc.SetTriager(client, telegramSender{tg})
 	runner := pipeline.NewRunner(p, client, disc, extractor, telegramNotifier{tg}, log.Default())
-	runner.SetDryRun(hasDryRunFlag(os.Args))
+	runner.SetDryRun(dryRun)
 	result := runner.Run(ctx)
 	if result.Err != nil {
 		// The run did not complete faithfully (a discovery/store failure). The

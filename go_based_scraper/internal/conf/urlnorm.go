@@ -1,7 +1,14 @@
 // URL canonicalisation: folding URLs to stable identity keys.
 package conf
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// repeatSlashes collapses every run of slashes in a path to one, matching
+// Python's re.sub(r"/{2,}", "/", path).
+var repeatSlashes = regexp.MustCompile(`/{2,}`)
 
 // CanonicalURL folds a URL onto a stable identity key.
 //
@@ -24,7 +31,7 @@ func CanonicalURL(raw string) string {
 		return raw
 	}
 	hostname = strings.TrimPrefix(hostname, "www.")
-	path := strings.ReplaceAll(p.Path, "//", "/")
+	path := repeatSlashes.ReplaceAllString(p.Path, "/")
 	path = indexFiles.ReplaceAllString(path, "")
 	path = strings.TrimRight(path, "/")
 	for i := 0; i < 3; i++ {

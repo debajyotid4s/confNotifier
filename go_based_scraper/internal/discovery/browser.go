@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
@@ -43,6 +44,11 @@ const browserChallengePause = 5 * time.Second
 type BrowserFetcher struct {
 	// chromePath is the Chrome/Chromium binary; "" means auto-discover.
 	chromePath string
+
+	mu     sync.Mutex
+	root   context.Context    // shared browser session (nil until first use)
+	stop   context.CancelFunc // cancels the session and its allocator
+	starts int                // Chrome processes started (tests assert 1)
 }
 
 // NewBrowserFetcher builds a headless-Chrome fetcher. chromePath may be empty,
@@ -65,36 +71,91 @@ Object.defineProperty(navigator, 'languages', {get: () => ['en-US', 'en']});
 1;
 `
 
-// fetch navigates to url with a headless browser and returns the rendered text.
-// It returns an empty string (never a hard error) when no browser is available
-// or the page fails to render, so the caller can fall back to earlier tiers.
-func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) {
-	if b.chromePath == "" || !chromeExists(b.chromePath) {
-		return "", errNoBrowser
-	}
-
-	// execCtx allocates Chrome with stealth flags; ctx attaches a page session.
-	// Start from chromedp's defaults: they carry --headless, --no-first-run and
-	// --remote-debugging-port. Without them Chrome opens a *headful* window,
-	// which hangs or fails on a machine with no display (CI, containers).
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+// browserOptions starts from chromedp's defaults: they carry --headless,
+// --no-first-run and --remote-debugging-port. Without them Chrome opens a
+// *headful* window, which hangs or fails where there is no display (CI,
+// containers). The stealth flags are applied on top.
+func browserOptions() []chromedp.ExecAllocatorOption {
+	opts := make([]chromedp.ExecAllocatorOption, 0, len(chromedp.DefaultExecAllocatorOptions)+5)
+	opts = append(opts, chromedp.DefaultExecAllocatorOptions[:]...)
+	return append(opts,
 		chromedp.Flag("disable-blink-features", "AutomationControlled"),
 		chromedp.Flag("no-sandbox", true),
 		chromedp.Flag("disable-gpu", true),
 		chromedp.Flag("window-size", "1920,1080"),
 		chromedp.UserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"),
 	)
-	execCtx, cancelExec := chromedp.NewExecAllocator(ctx, opts...)
-	defer cancelExec()
+}
 
-	ctx, cancel := chromedp.NewContext(execCtx)
-	defer cancel()
+// available reports whether a Chrome binary was found.
+func (b *BrowserFetcher) available() bool {
+	return b != nil && b.chromePath != "" && chromeExists(b.chromePath)
+}
 
-	toCtx, cancelTo := context.WithTimeout(ctx, browserTimeout)
+// session returns the process-wide browser context, starting Chrome on first
+// use. One browser is reused by every fetch; each call opens its own tab, which
+// is what keeps a run over many JS-only sites from paying startup per page.
+func (b *BrowserFetcher) session() (context.Context, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.root != nil {
+		return b.root, nil
+	}
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), browserOptions()...)
+	root, cancelRoot := chromedp.NewContext(allocCtx)
+	b.root, b.stop = root, func() { cancelRoot(); cancelAlloc() }
+	b.starts++
+	return root, nil
+}
+
+// reset forgets the current session so the next fetch starts Chrome again. Used
+// when the browser itself failed to start, so one bad start does not poison
+// every later page.
+func (b *BrowserFetcher) reset() {
+	b.mu.Lock()
+	stop := b.stop
+	b.root, b.stop = nil, nil
+	b.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
+// Close shuts the shared browser down.
+func (b *BrowserFetcher) Close() { b.reset() }
+
+// fetch navigates to url with the shared headless browser and returns the
+// rendered text. It returns an error naming the failing stage (never a silent
+// empty body) so the caller can report why the browser tier did not help.
+func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) {
+	if !b.available() {
+		return "", errNoBrowser
+	}
+	root, err := b.session()
+	if err != nil {
+		return "", err
+	}
+	tab, cancelTab := chromedp.NewContext(root)
+	defer cancelTab()
+
+	// chromedp needs a context that carries the tab, so the caller's
+	// cancellation is wired through explicitly.
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		select {
+		case <-ctx.Done():
+			cancelTab()
+		case <-finished:
+		}
+	}()
+
+	toCtx, cancelTo := context.WithTimeout(tab, browserTimeout)
 	defer cancelTo()
 
 	// Inject the stealth script into every new document before navigation.
 	if _, err := chromedp.Run(toCtx, injectStealth(toCtx)); err != nil {
+		b.reset()
 		return "", fmt.Errorf("browser stealth: %w", err)
 	}
 

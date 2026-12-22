@@ -1,0 +1,112 @@
+[
+ {
+  "in": {
+   "date_start": "2026-12-10",
+   "deadlines": [],
+   "title": "ICCIT 2026",
+   "website": "https://iccit.org.bd"
+  },
+  "key": "iccit:2026",
+  "year": 2026
+ },
+ {
+  "in": {
+   "date_start": null,
+   "deadlines": [
+    "2026-08-01"
+   ],
+   "title": "ICCIT 2026",
+   "website": "https://iccit.org.bd"
+  },
+  "key": "iccit:2026",
+  "year": 2026
+ },
+ {
+  "in": {
+   "date_start": null,
+   "deadlines": [
+    "2026-08-01"
+   ],
+   "title": "International Conference on Computer and Information Technology",
+   "website": "https://iccit.org.bd"
+  },
+  "key": "computerinformationtechnology:2026",
+  "year": 2026
+ },
+ {
+  "in": {
+   "date_start": null,
+   "deadlines": [],
+   "title": "Some Conference",
+   "website": "https://conf.org/2027"
+  },
+  "key": "some:2027",
+  "year": 2027
+ },
+ {
+  "in": {
+   "date_start": null,
+   "deadlines": [],
+   "title": "Some Conference",
+   "website": null
+  },
+  "key": null,
+  "year": null
+ },
+ {
+  "in": {
+   "date_start": "TBA",
+   "deadlines": [],
+   "title": "Some Conference",
+   "website": null
+  },
+  "key": null,
+  "year": null
+ },
+ {
+  "in": {
+   "date_start": "not-a-date",
+   "deadlines": [],
+   "title": "Some Conference",
+   "website": null
+  },
+  "key": null,
+  "year": null
+ },
+ {
+  "in": {
+   "date_start": null,
+   "deadlines": [
+    "garbage",
+    "2026-01-05"
+   ],
+   "title": "Conference X 2026",
+   "website": null
+  },
+  "key": null,
+  "year": 2026
+ },
+ {
+  "in": {
+   "date_start": "2026-01-01",
+   "deadlines": [],
+   "title": "",
+   "website": "https://x.org"
+  },
+  "key": null,
+  "year": 2026
+ },
+ {
+  "in": {
+   "date_start": "2026-12-10",
+   "deadlines": [
+    "2026-06-30",
+    "2026-09-15"
+   ],
+   "title": "ICECE 2026",
+   "website": "https://icece.org.bd"
+  },
+  "key": "icece:2026",
+  "year": 2026
+ }
+]

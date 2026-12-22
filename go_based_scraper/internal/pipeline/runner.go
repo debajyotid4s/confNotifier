@@ -173,6 +173,11 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 	}
 	loop.Run(ctx, candidates)
 
+	// Recover announcements that failed in an earlier run, and retire rows that
+	// already started. Runs after the loop so freshly saved conferences are
+	// covered too (sweepPending is a no-op in dry-run).
+	r.sweepPending(ctx)
+
 	if fc := processor.FilteredCounts(); len(fc) > 0 {
 		r.logger.Printf("  precheck  : %s", formatReasonCounts(fc))
 	}
@@ -186,6 +191,9 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 	r.logger.Printf("  failed    : %d (extraction / save / validation, retryable)", failed)
 	if n := r.statusTotals["failed_transient"]; n > 0 {
 		r.logger.Printf("  failed_transient (LLM/fetch retries): %d", n)
+	}
+	if n := r.stats.WouldExtract(); n > 0 {
+		r.logger.Printf("  would send: %d page(s) to the model [dry-run, no LLM calls]", n)
 	}
 	if r.stats.QuotaExhausted() {
 		r.logger.Printf("  daily quota (RPD) reached — remaining candidates queued for next run")

@@ -74,19 +74,35 @@ func extractDeadlineDate(v any) any {
 	}
 }
 
+// deadlineSetClause keeps a stored deadline when the fresh extraction has none
+// and takes the new one otherwise, for both the date and its label.
 func deadlineSetClause() string {
 	parts := []string{}
 	for _, typ := range DeadlineTypes {
-		parts = append(parts, fmt.Sprintf("%s_deadline = EXCLUDED.%s_deadline", typ, typ))
-		parts = append(parts, fmt.Sprintf("%s_deadline_label = COALESCE(EXCLUDED.%s_deadline_label, conferences.%s_deadline_label)", typ, typ, typ))
+		for _, suffix := range []string{"", "_label"} {
+			parts = append(parts, fmt.Sprintf(
+				"%s_deadline%s = COALESCE(EXCLUDED.%s_deadline%s, conferences.%s_deadline%s)",
+				typ, suffix, typ, suffix, typ, suffix))
+		}
 	}
 	return strings.Join(parts, ", ")
 }
 
+// deadlinePreviousSetClause captures the value a deadline moved *from*, once:
+// only the first real change is remembered, so a second extension does not
+// overwrite the original date the change notification compares against.
 func deadlinePreviousSetClause() string {
 	parts := []string{}
 	for _, typ := range DeadlineTypes {
-		parts = append(parts, fmt.Sprintf("%s_deadline_previous = COALESCE(conferences.%s_deadline_previous, EXCLUDED.%s_deadline_previous)", typ, typ, typ))
+		parts = append(parts, fmt.Sprintf(
+			"%s_deadline_previous = CASE "+
+				"WHEN EXCLUDED.%s_deadline IS NOT NULL "+
+				"AND conferences.%s_deadline IS NOT NULL "+
+				"AND EXCLUDED.%s_deadline != conferences.%s_deadline "+
+				"AND conferences.%s_deadline_previous IS NULL "+
+				"THEN conferences.%s_deadline "+
+				"ELSE conferences.%s_deadline_previous END",
+			typ, typ, typ, typ, typ, typ, typ, typ))
 	}
 	return strings.Join(parts, ", ")
 }

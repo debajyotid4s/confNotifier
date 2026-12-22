@@ -32,7 +32,7 @@ func TestProbeExtractorUsesHTTPTier(t *testing.T) {
 
 func TestProbeExtractorFailsWithoutUsableBody(t *testing.T) {
 	srv := pageServer(t, "<html><body>Coming soon</body></html>")
-	e := &ProbeExtractor{probe: discovery.NewTieredProbe(discovery.NewHTTPFetcher(), nil, false)}
+	e := &ProbeExtractor{probe: discovery.NewTieredProbe(discovery.NewFetcherForTest(), nil, false)}
 	if _, err := e.Extract(context.Background(), srv.URL); err == nil {
 		t.Fatal("expected an error when HTTP is a shell and no browser is available")
 	}

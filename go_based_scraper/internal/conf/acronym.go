@@ -20,7 +20,9 @@ func AcronymFromTitle(title string) string {
 	}
 	for _, paren := range parenRe.FindAllString(title, -1) {
 		paren = strings.Trim(paren, " ()")
-		for _, token := range acronymRe.FindAllString(paren, -1) {
+		// Python matches the acronym against the uppercased parenthetical, so
+		// mixed-case forms like "(ICChE 2026)" still yield the acronym.
+		for _, token := range acronymRe.FindAllString(strings.ToUpper(paren), -1) {
 			cleaned := yearInTitleRe.ReplaceAllString(token, "")
 			if len(cleaned) >= 3 && !containsString(TitleStopwords, strings.ToLower(cleaned)) {
 				return cleaned

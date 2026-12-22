@@ -102,36 +102,63 @@ func (cp *CandidateProcessor) reject(reason string) {
 // FilteredCounts reports precheck rejections by reason (for the run summary).
 func (cp *CandidateProcessor) FilteredCounts() map[string]int { return cp.filtered }
 
-// Process runs one candidate and returns its outcome.
-func (cp *CandidateProcessor) Process(ctx context.Context, url string) (string, Outcome) {
-	// Retryable URLs count one more attempt.
-	if cp.retryable != nil {
-		if _, retrying := cp.retryable[url]; retrying {
-			if cp.dryRun {
-				cp.stats.Bump("retry")
-			} else {
-				_ = cp.store.IncrementRetry(ctx, url)
-			}
-		}
-	}
-	// Precheck: reject stale/duplicate/terminal before spending an LLM call.
+// precheck rejects a candidate before any fetch or LLM call is spent:
+// already-decided, already-saved, or junk. It returns the outcome and true
+// when the candidate must be skipped.
+//
+// Rejecting on signal rather than one log line per junk URL matters: a large
+// run filters thousands of candidates and those lines drowned the output.
+func (cp *CandidateProcessor) precheck(url string) (Outcome, bool) {
 	if cp.terminal[url] {
 		cp.reject("already_decided")
-		return url, AlreadyDecided
+		return AlreadyDecided, true
 	}
 	if cp.index.FindByUrl(url) != 0 {
 		cp.logger.Printf("Duplicate (URL already saved), skipping: %s", url)
-		return url, DuplicateURL
+		return DuplicateURL, true
 	}
-	// Reject junk before spending a fetch + LLM call: infrastructure hosts,
-	// non-HTML URLs, past editions, and bare hostnames with no conference
-	// signal. A URL with a path but no hostname signal is still extracted.
+	// Infrastructure hosts, non-HTML URLs, past editions and bare hostnames
+	// with no conference signal are rejected here. A URL with a path but no
+	// hostname signal is still worth extracting.
 	if reason := conf.FilterReason(url, cp.now()); reason != "" {
 		cp.reject(reason)
 		if conf.IsStaleReason(reason) {
-			return url, StaleURL
+			return StaleURL, true
 		}
-		return url, NotConference
+		return NotConference, true
+	}
+	return Outcome(0), false
+}
+
+// Process runs one candidate and returns its outcome.
+func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, Outcome) {
+	// Retryable URLs count one more attempt. This happens before the precheck,
+	// matching Python's _process_candidate, so a retry that is later rejected
+	// still burns its attempt.
+	if cp.retryable != nil {
+		if _, retrying := cp.retryable[raw]; retrying {
+			if cp.dryRun {
+				cp.stats.Bump("retry")
+			} else {
+				_ = cp.store.IncrementRetry(ctx, raw)
+			}
+		}
+	}
+	// A legacy root_year:{year}:{url} candidate resolves to its real URL and
+	// skips both the precheck and the dedup index, exactly as Python does: the
+	// year tag is the caller's assertion that this edition is new.
+	url, rootYear := conf.ParseRootYearTag(raw)
+	if rootYear == 0 {
+		if outcome, rejected := cp.precheck(url); rejected {
+			return url, outcome
+		}
+	}
+
+	// Dry-run stops short of the model. The plan's contract for --dry-run is
+	// "discovery, precheck, fetch, text focus; no DB writes, no Telegram, no
+	// Gemini", so the page is still fetched and focused, then reported.
+	if cp.dryRun {
+		return cp.dryRunCandidate(ctx, url)
 	}
 
 	cp.logger.Printf("Extracting data from: %s", url)
@@ -167,7 +194,7 @@ func (cp *CandidateProcessor) Process(ctx context.Context, url string) (string, 
 	}
 	existingID := cp.index.FindByIdentityArgs(
 		asString(result["title"]), asString(result["date_start"]), reported,
-		toAnySlice(conf.ExtractedDeadlines(result)),
+		deadlineValues(conf.ExtractedDeadlines(result)),
 	)
 	if id := cp.index.FindByUrl(reported); id != 0 {
 		cp.logger.Printf("Duplicate conference (website already saved): %s", url)
@@ -185,6 +212,24 @@ func (cp *CandidateProcessor) Process(ctx context.Context, url string) (string, 
 		return url, FailedValidation
 	}
 	return cp.saveAndNotify(ctx, url, result, existingID)
+}
+
+// maxDryRunChars mirrors the extractor's page-text budget, so the dry-run log
+// reports the same size the model would have received.
+const maxDryRunChars = 14000
+
+// dryRunCandidate fetches a page and reports what would go to the model without
+// spending any LLM quota.
+func (cp *CandidateProcessor) dryRunCandidate(ctx context.Context, url string) (string, Outcome) {
+	text, err := cp.extract.Extract(ctx, url)
+	if err != nil {
+		cp.logger.Printf("DRY-RUN fetch failed for %s: %v", url, err)
+		return url, FailedExtraction
+	}
+	focused := conf.FocusText(text, maxDryRunChars, 0)
+	cp.stats.Bump("would_extract")
+	cp.logger.Printf("DRY-RUN would send %d char(s) to the model: %s", len(focused), url)
+	return url, WouldExtract
 }
 
 func (cp *CandidateProcessor) doExtract(ctx context.Context, url string) (map[string]any, error) {
@@ -210,7 +255,7 @@ func (cp *CandidateProcessor) saveAndNotify(ctx context.Context, url string, res
 	}
 	if res.ConfID != 0 {
 		cp.index.Add(res.ConfID, asString(result["website"]), asString(result["title"]),
-			asString(result["date_start"]), toAnySlice(conf.ExtractedDeadlines(result)))
+			asString(result["date_start"]), deadlineValues(conf.ExtractedDeadlines(result)))
 	}
 	if existingID != 0 {
 		cp.logger.Printf("Merged duplicate edition into conference %d", existingID)
@@ -254,11 +299,12 @@ func asString(v any) string {
 	return ""
 }
 
-// toAnySlice converts a []string to []any for the dedup index.
-func toAnySlice(in []string) []any {
+// deadlineValues converts parsed deadline dates to the loosely-typed slice the
+// dedup index accepts, so indexing and lookup agree.
+func deadlineValues(in []time.Time) []any {
 	out := make([]any, len(in))
-	for i, s := range in {
-		out[i] = s
+	for i, d := range in {
+		out[i] = d
 	}
 	return out
 }

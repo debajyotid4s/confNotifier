@@ -1,0 +1,174 @@
+[
+ {
+  "in": "https://www.example.edu/cfp",
+  "out": "https://example.edu/cfp"
+ },
+ {
+  "in": "http://WWW.Example.Edu/cfp/",
+  "out": "https://example.edu/cfp"
+ },
+ {
+  "in": "https://example.edu/cfp/index.html",
+  "out": "https://example.edu/cfp"
+ },
+ {
+  "in": "https://example.edu/cfp/default.asp",
+  "out": "https://example.edu/cfp"
+ },
+ {
+  "in": "https://example.edu/cfp#abstract",
+  "out": "https://example.edu/cfp"
+ },
+ {
+  "in": "https://example.edu/cfp?utm_source=newsletter&fbclid=abc",
+  "out": "https://example.edu/cfp"
+ },
+ {
+  "in": "https://example.edu/cfp?phpsessid=xyz&page=2",
+  "out": "https://example.edu/cfp?page=2"
+ },
+ {
+  "in": "https://example.edu:443/cfp",
+  "out": "https://example.edu/cfp"
+ },
+ {
+  "in": "https://example.edu//cfp///deadline",
+  "out": "https://example.edu/cfp/deadline"
+ },
+ {
+  "in": "https://example.edu/home",
+  "out": "https://example.edu"
+ },
+ {
+  "in": "https://example.edu/en",
+  "out": "https://example.edu"
+ },
+ {
+  "in": "https://example.edu/bn",
+  "out": "https://example.edu"
+ },
+ {
+  "in": "not a url",
+  "out": "not a url"
+ },
+ {
+  "in": "",
+  "out": ""
+ },
+ {
+  "in": "ftp://example.edu/cfp",
+  "out": "https://example.edu/cfp"
+ },
+ {
+  "in": "https://example.edu/",
+  "out": "https://example.edu"
+ },
+ {
+  "in": "https://sub.dom.example.ac.bd/cfp2026",
+  "out": "https://sub.dom.example.ac.bd/cfp2026"
+ },
+ {
+  "in": "https://icuist.org/cfp",
+  "out": "https://icuist.org/cfp"
+ },
+ {
+  "in": "https://www.itcct.org/2026/call-for-papers",
+  "out": "https://itcct.org/2026/call-for-papers"
+ },
+ {
+  "in": "https://iccit.org.bd/cfp",
+  "out": "https://iccit.org.bd/cfp"
+ },
+ {
+  "in": "https://qpain.org/cfp2027",
+  "out": "https://qpain.org/cfp2027"
+ },
+ {
+  "in": "https://peeiacon.org/call-for-papers",
+  "out": "https://peeiacon.org/call-for-papers"
+ },
+ {
+  "in": "https://cse.buet.ac.bd/nccesd2026/cfp",
+  "out": "https://cse.buet.ac.bd/nccesd2026/cfp"
+ },
+ {
+  "in": "https://www.example.edu/workshop-cfp",
+  "out": "https://example.edu/workshop-cfp"
+ },
+ {
+  "in": "https://example.edu/icece2026/submission",
+  "out": "https://example.edu/icece2026/submission"
+ },
+ {
+  "in": "https://spicscon.org/call-for-paper",
+  "out": "https://spicscon.org/call-for-paper"
+ },
+ {
+  "in": "https://example.edu/event/icable2026",
+  "out": "https://example.edu/event/icable2026"
+ },
+ {
+  "in": "https://facebook.com/groups/conference",
+  "out": "https://facebook.com/groups/conference"
+ },
+ {
+  "in": "https://example.edu/cfp.pdf",
+  "out": "https://example.edu/cfp.pdf"
+ },
+ {
+  "in": "https://example.edu/image.jpg",
+  "out": "https://example.edu/image.jpg"
+ },
+ {
+  "in": "https://twitter.com/i/flow/login",
+  "out": "https://twitter.com/i/flow/login"
+ },
+ {
+  "in": "https://example.edu/research",
+  "out": "https://example.edu/research"
+ },
+ {
+  "in": "https://example.edu/faculty",
+  "out": "https://example.edu/faculty"
+ },
+ {
+  "in": "https://example.edu/campus-map",
+  "out": "https://example.edu/campus-map"
+ },
+ {
+  "in": "https://mail.example.edu/inbox",
+  "out": "https://mail.example.edu/inbox"
+ },
+ {
+  "in": "https://example.edu/library",
+  "out": "https://example.edu/library"
+ },
+ {
+  "in": "https://example.edu/icece2019/cfp",
+  "out": "https://example.edu/icece2019/cfp"
+ },
+ {
+  "in": "https://example.edu/nccesd2015/call-for-papers",
+  "out": "https://example.edu/nccesd2015/call-for-papers"
+ },
+ {
+  "in": "https://example.edu/old-conference-2011/cfp",
+  "out": "https://example.edu/old-conference-2011/cfp"
+ },
+ {
+  "in": "https://library.example.edu/dspace",
+  "out": "https://library.example.edu/dspace"
+ },
+ {
+  "in": "https://ir.example.edu/handle/123/45",
+  "out": "https://ir.example.edu/handle/123/45"
+ },
+ {
+  "in": "https://example.edu/wp-content/uploads/x",
+  "out": "https://example.edu/wp-content/uploads/x"
+ },
+ {
+  "in": "root_year:2026:https://example.edu/cfp",
+  "out": "root_year:2026:https://example.edu/cfp"
+ }
+]

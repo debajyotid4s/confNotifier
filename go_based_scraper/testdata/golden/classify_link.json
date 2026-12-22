@@ -1,0 +1,217 @@
+[
+ {
+  "accepted": true,
+  "in": "https://www.example.edu/cfp",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": true,
+  "in": "http://WWW.Example.Edu/cfp/",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": true,
+  "in": "https://example.edu/cfp/index.html",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": true,
+  "in": "https://example.edu/cfp/default.asp",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": true,
+  "in": "https://example.edu/cfp#abstract",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/cfp?utm_source=newsletter&fbclid=abc",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/cfp?phpsessid=xyz&page=2",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": true,
+  "in": "https://example.edu:443/cfp",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": true,
+  "in": "https://example.edu//cfp///deadline",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/home",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/en",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/bn",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": false,
+  "in": "not a url",
+  "reason": "bad_scheme"
+ },
+ {
+  "accepted": false,
+  "in": "",
+  "reason": "empty"
+ },
+ {
+  "accepted": false,
+  "in": "ftp://example.edu/cfp",
+  "reason": "bad_scheme"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": true,
+  "in": "https://sub.dom.example.ac.bd/cfp2026",
+  "reason": "acronym_year_path"
+ },
+ {
+  "accepted": true,
+  "in": "https://icuist.org/cfp",
+  "reason": "host_label"
+ },
+ {
+  "accepted": true,
+  "in": "https://www.itcct.org/2026/call-for-papers",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": true,
+  "in": "https://iccit.org.bd/cfp",
+  "reason": "host_label"
+ },
+ {
+  "accepted": true,
+  "in": "https://qpain.org/cfp2027",
+  "reason": "known_acronym"
+ },
+ {
+  "accepted": true,
+  "in": "https://peeiacon.org/call-for-papers",
+  "reason": "host_label"
+ },
+ {
+  "accepted": true,
+  "in": "https://cse.buet.ac.bd/nccesd2026/cfp",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": true,
+  "in": "https://www.example.edu/workshop-cfp",
+  "reason": "cfp_wording"
+ },
+ {
+  "accepted": true,
+  "in": "https://example.edu/icece2026/submission",
+  "reason": "known_acronym_path"
+ },
+ {
+  "accepted": true,
+  "in": "https://spicscon.org/call-for-paper",
+  "reason": "host_label"
+ },
+ {
+  "accepted": true,
+  "in": "https://example.edu/event/icable2026",
+  "reason": "acronym_year_path"
+ },
+ {
+  "accepted": false,
+  "in": "https://facebook.com/groups/conference",
+  "reason": "blocked_host"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/cfp.pdf",
+  "reason": "non_html"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/image.jpg",
+  "reason": "non_html"
+ },
+ {
+  "accepted": false,
+  "in": "https://twitter.com/i/flow/login",
+  "reason": "blocked_host"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/research",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/faculty",
+  "reason": "junk_segment"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/campus-map",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": false,
+  "in": "https://mail.example.edu/inbox",
+  "reason": "junk_segment"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/library",
+  "reason": "junk_segment"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/icece2019/cfp",
+  "reason": "stale_year"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/nccesd2015/call-for-papers",
+  "reason": "stale_year"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/old-conference-2011/cfp",
+  "reason": "stale_year"
+ },
+ {
+  "accepted": false,
+  "in": "https://library.example.edu/dspace",
+  "reason": "junk_segment"
+ },
+ {
+  "accepted": false,
+  "in": "https://ir.example.edu/handle/123/45",
+  "reason": "no_signal"
+ },
+ {
+  "accepted": false,
+  "in": "https://example.edu/wp-content/uploads/x",
+  "reason": "junk_segment"
+ },
+ {
+  "accepted": false,
+  "in": "root_year:2026:https://example.edu/cfp",
+  "reason": "bad_scheme"
+ }
+]

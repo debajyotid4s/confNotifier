@@ -42,9 +42,14 @@ func NewConferenceIndex() *ConferenceIndex {
 }
 
 // Add adds a conference to the index.
+//
+// The website is canonicalised, matching Python's ConferenceIndex.add, which
+// keys by_url on canonical_url(website). Without this, the same page reached
+// through a different spelling (http vs https, www., trailing slash, tracking
+// parameter) looks like a new conference and costs a duplicate LLM call.
 func (ci *ConferenceIndex) Add(id int, website, title, dateStart string, deadlines []any) {
 	if website != "" {
-		ci.ByURL[website] = id
+		ci.ByURL[conf.CanonicalURL(website)] = id
 	}
 	if key := confEditionKey(website, title, dateStart, deadlines); key != "" {
 		if _, ok := ci.ByEdition[key]; !ok {
@@ -83,8 +88,12 @@ func (ci *ConferenceIndex) Len() int {
 }
 
 // FindByUrl returns the conference id for a website, or 0 if absent.
+// Keys are canonical, so the lookup canonicalises too (Python's find_by_url).
 func (ci *ConferenceIndex) FindByUrl(website string) int {
-	return ci.ByURL[website]
+	if website == "" {
+		return 0
+	}
+	return ci.ByURL[conf.CanonicalURL(website)]
 }
 
 // FindByIdentity returns the conference id for an edition key, or 0 if absent.

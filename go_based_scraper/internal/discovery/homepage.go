@@ -1,18 +1,14 @@
 package discovery
 
 import (
-	"context"
-	"regexp"
+	"net/url"
 	"strings"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"confnotifier/internal/conf"
 )
-
-// anchorRe matches <a ... href="..."> and captures the href value.
-func anchorRe() *regexp.Regexp {
-	return regexp.MustCompile(`(?is)<a\b[^>]*?\shref\s*=\s*["'](.*?)["']`)
-}
 
 // nowTime is the injectable clock (tests override via SetDiscoveryNow).
 var nowTime = defaultNow
@@ -32,59 +28,75 @@ type Anchor struct {
 	Reason string
 }
 
-// ScanHomepage fetches a homepage and returns anchors that classify as
-// conference/CFP links. Mirrors scraper/sources/homepage_links/links.py
-// + runner.py: every <a href> is run through classify_link, and only positives
-// are returned (negative signals reject the rest).
-func ScanHomepage(ctx context.Context, fetch *HTTPFetcher, homepage string) []Anchor {
-	body, err := fetch.fetchBody(ctx, homepage)
-	if err != nil || body == "" {
-		return nil
-	}
-	anchors := extractAnchors(body, homepage)
-	out := make([]Anchor, 0, len(anchors))
-	for _, h := range anchors {
+// classifyAnchors parses a homepage and returns the anchors that classify as
+// conference/CFP links, plus how many matched (the change detector's signal).
+// Every <a href> is run through classify_link, exactly like the Python runner.
+func classifyAnchors(body, base string) ([]Anchor, int) {
+	hrefs := extractAnchors(body, base)
+	out := make([]Anchor, 0, len(hrefs))
+	for _, h := range hrefs {
 		if accepted, reason := classifyConferenceLink(h); accepted {
 			out = append(out, Anchor{URL: h, Reason: reason})
 		}
 	}
-	return out
+	return out, len(out)
 }
 
-// linkRe matches <a ... href="..."> and captures the href.
-var linkRe = anchorRe()
-
-// extractAnchors pulls absolute URLs from every href.
-func extractAnchors(html, base string) []string {
-	hrefs := linkRe.FindAllStringSubmatch(html, -1)
-	out := make([]string, 0, len(hrefs))
-	for _, m := range hrefs {
-		if len(m) < 2 {
-			continue
-		}
-		href := strings.TrimSpace(m[1])
-		if href == "" || strings.HasPrefix(href, "#") ||
-			strings.HasPrefix(href, "javascript:") ||
-			strings.HasPrefix(href, "mailto:") ||
-			strings.HasPrefix(href, "tel:") {
-			continue
-		}
-		out = append(out, absURL(base, href))
+// extractAnchors pulls absolute URLs from every anchor's href.
+//
+// It uses the HTML5 tokenizer rather than a regex: university pages contain
+// unquoted attributes (`<a href=/conf-2027/>`), single quotes, missing closing
+// tags and entity-encoded ampersands, all of which a regex silently drops.
+func extractAnchors(htmlBody, base string) []string {
+	doc, err := html.Parse(strings.NewReader(htmlBody))
+	if err != nil {
+		return nil
 	}
+	var out []string
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "a" {
+			if href, ok := anchorHref(n); ok {
+				if u := absURL(base, href); u != "" {
+					out = append(out, u)
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
 	return out
 }
 
-// absURL resolves a relative href against the base URL.
+// anchorHref returns the first href attribute on an anchor element.
+func anchorHref(n *html.Node) (string, bool) {
+	for _, attr := range n.Attr {
+		if strings.EqualFold(attr.Key, "href") {
+			return strings.TrimSpace(attr.Val), true
+		}
+	}
+	return "", false
+}
+
+// absURL resolves a relative href against the base URL. Non-navigational
+// schemes are dropped; anything else is resolved with the standard rules
+// (../, query strings, protocol-relative), matching urljoin.
 func absURL(base, href string) string {
-	if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
-		return href
+	if href == "" || strings.HasPrefix(href, "#") ||
+		strings.HasPrefix(href, "javascript:") ||
+		strings.HasPrefix(href, "mailto:") ||
+		strings.HasPrefix(href, "tel:") {
+		return ""
 	}
-	if strings.HasPrefix(href, "//") {
-		return "https:" + href
+	b, err := url.Parse(base)
+	if err != nil {
+		return ""
 	}
-	base = strings.TrimSuffix(base, "/")
-	if strings.HasPrefix(href, "/") {
-		return base + href
+	ref, err := url.Parse(href)
+	if err != nil {
+		return ""
 	}
-	return base + "/" + href
+	return b.ResolveReference(ref).String()
 }

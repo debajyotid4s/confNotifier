@@ -1,0 +1,66 @@
+[
+ {
+  "in": "cse.buet.ac.bd",
+  "out": false
+ },
+ {
+  "in": "example.edu",
+  "out": false
+ },
+ {
+  "in": "example.edu:443",
+  "out": false
+ },
+ {
+  "in": "facebook.com",
+  "out": false
+ },
+ {
+  "in": "iccit.org.bd",
+  "out": true
+ },
+ {
+  "in": "icuist.org",
+  "out": true
+ },
+ {
+  "in": "ir.example.edu",
+  "out": false
+ },
+ {
+  "in": "library.example.edu",
+  "out": false
+ },
+ {
+  "in": "mail.example.edu",
+  "out": false
+ },
+ {
+  "in": "peeiacon.org",
+  "out": true
+ },
+ {
+  "in": "qpain.org",
+  "out": true
+ },
+ {
+  "in": "spicscon.org",
+  "out": true
+ },
+ {
+  "in": "sub.dom.example.ac.bd",
+  "out": false
+ },
+ {
+  "in": "twitter.com",
+  "out": false
+ },
+ {
+  "in": "www.example.edu",
+  "out": false
+ },
+ {
+  "in": "www.itcct.org",
+  "out": false
+ }
+]

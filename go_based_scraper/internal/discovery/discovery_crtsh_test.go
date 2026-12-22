@@ -1,5 +1,13 @@
 //go:build integration
 
+// The certificate-transparency sweep is the one net that catches a conference
+// subdomain link-discovery has never observed. These tests prove it queues
+// candidates, using a mock crt.sh server so no live network is needed.
+//
+// They call Discover directly rather than Discoverer.Run: Run also scans every
+// configured homepage over the real network, which takes minutes and made this
+// package's suite time out. The wiring in Run is a single Discover call and is
+// covered by TestDiscovererRunIsCancellable.
 package discovery
 
 import (
@@ -12,24 +20,29 @@ import (
 	"confnotifier/internal/store"
 )
 
-// TestDiscovererRunWiresCrtSh is an integration test (gated on TEST_DATABASE_URL)
-// that proves the full wiring: Discoverer.Run calls the crt.sh sweep, which
-// queues a never-seen .ac.bd host as a pending candidate that surfaces in the
-// returned candidate list. This is the end-to-end proof that gap #1 (unknown
-// subdomains) is now closed by cert-transparency monitoring.
-func TestDiscovererRunWiresCrtSh(t *testing.T) {
+func crtPool(t *testing.T) *store.Pool {
+	t.Helper()
 	if os.Getenv("TEST_DATABASE_URL") == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	pool, err := store.NewPool(ctx)
 	if err != nil {
 		t.Skipf("db unavailable: %v", err)
 	}
-	defer pool.Close()
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(),
+			`DELETE FROM seen_links WHERE source = 'crt.sh' AND url LIKE $1`, "https://newconf.%")
+		pool.Close()
+	})
+	return pool
+}
 
-	// Mock crt.sh: one fresh conference subdomain we've never seen.
+func TestDiscoverQueuesCertificateCandidates(t *testing.T) {
+	ctx := context.Background()
+	pool := crtPool(t)
+
 	srv := newMockCrtServer(map[string]string{
 		"ac.bd":  `[{"common_name":"newconf.kuet.ac.bd","name_value":["newconf.kuet.ac.bd"]}]`,
 		"edu.bd": `[]`,
@@ -39,17 +52,21 @@ func TestDiscovererRunWiresCrtSh(t *testing.T) {
 	client := NewClient(nil)
 	client.http = &http.Client{Transport: redirectTransport{target: srv.server.URL}}
 
-	disc := New(pool, nil).WithCrtClient(client)
-
-	cands, _ := disc.Run(ctx)
-
-	found := false
-	for _, c := range cands {
-		if c == "https://newconf.kuet.ac.bd" {
-			found = true
-		}
+	n, err := Discover(ctx, pool, client, false, time.Now())
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
 	}
-	if !found {
-		t.Errorf("crt.sh candidate https://newconf.kuet.ac.bd not in results %v", cands)
+	if n != 1 {
+		t.Fatalf("queued %d candidate(s), want 1", n)
+	}
+	var url, source, status string
+	err = pool.QueryRow(ctx,
+		`SELECT url, source, status FROM seen_links WHERE url = $1`,
+		"https://newconf.kuet.ac.bd").Scan(&url, &source, &status)
+	if err != nil {
+		t.Fatalf("candidate was not queued: %v", err)
+	}
+	if source != "crt.sh" || status != "pending" {
+		t.Errorf("queued as source=%q status=%q, want crt.sh/pending", source, status)
 	}
 }

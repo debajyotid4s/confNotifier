@@ -6,6 +6,7 @@ package verify
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -71,10 +72,16 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 	stored := storedMap(row)
 	result, usedURL, err := v.reExtract(ctx, row, stored)
 	if err != nil || result == nil {
+		fmt.Printf("deadline_verification: could not re-extract %s (raw_source=%q, website=%q) — "+
+			"deadline changes may be missed, will retry next run\n", row.Title, row.RawSource, row.Website)
 		return 0, nil
 	}
 	if usedURL != row.Website {
 		fmt.Printf("deadline_verification: re-extracted %s via %s\n", row.Title, usedURL)
+	}
+	if lost, had := deadlinesLost(stored, result); lost {
+		fmt.Printf("deadline_verification: %s — extraction found NO deadlines while the DB has %d; "+
+			"the page may have been restructured — check manually\n", row.Title, had)
 	}
 	updates, changes := diffDeadlines(result, stored, usedURL)
 	if len(updates) == 0 {
@@ -116,20 +123,90 @@ func shortDate(iso string) string {
 	return iso
 }
 
+// reExtract tries raw_source before website: raw_source is the page we
+// actually scraped, while website is the URL the model reported and is often a
+// landing page without dates. The first result that is a conference wins, so an
+// inconclusive or failing first URL does not hide a real extraction on the
+// second. Mirrors scraper/verifier/extract._re_extract.
 func (v *Verifier) reExtract(ctx context.Context, row store.VerificationRow, stored map[string]any) (extract.ExtractResult, string, error) {
-	url := row.RawSource
-	if url == "" {
-		url = row.Website
+	var firstErr error
+	for _, url := range candidateURLs(row.RawSource, row.Website) {
+		text, err := v.extract.Extract(ctx, url)
+		if err != nil {
+			firstErr = orErr(firstErr, err)
+			fmt.Printf("deadline_verification: extraction error for %s: %v\n", url, err)
+			continue
+		}
+		result, err := v.extract.ExtractConferences(ctx, text, url, stored, v.now(), v.client)
+		if err != nil {
+			firstErr = orErr(firstErr, err)
+			fmt.Printf("deadline_verification: extraction error for %s: %v\n", url, err)
+			continue
+		}
+		if isConference(result) {
+			return result, url, nil
+		}
+		fmt.Printf("deadline_verification: inconclusive re-extraction at %s\n", url)
 	}
-	text, err := v.extract.Extract(ctx, url)
-	if err != nil {
-		return nil, url, err
+	return nil, "", firstErr
+}
+
+// candidateURLs returns the usable http(s) URLs in priority order, without
+// duplicates. A missing or non-http raw_source simply drops out.
+func candidateURLs(urls ...string) []string {
+	out := make([]string, 0, len(urls))
+	seen := map[string]bool{}
+	for _, u := range urls {
+		if u == "" || seen[u] || !isHTTPURL(u) {
+			continue
+		}
+		seen[u] = true
+		out = append(out, u)
 	}
-	result, err := v.extract.ExtractConferences(ctx, text, url, stored, v.now(), v.client)
-	if err != nil {
-		return nil, url, err
+	return out
+}
+
+// isHTTPURL reports whether raw looks like an absolute http(s) URL.
+func isHTTPURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
 	}
-	return result, url, nil
+	return u.Scheme == "http" || u.Scheme == "https"
+}
+
+func isConference(result extract.ExtractResult) bool {
+	ok, _ := result["is_conference"].(bool)
+	return ok
+}
+
+func orErr(first, next error) error {
+	if first != nil {
+		return first
+	}
+	return next
+}
+
+// deadlinesLost reports a page that used to expose deadlines but now returns
+// none: usually the site was restructured, or extraction is being blocked, and
+// silently treating that as "no change" would hide it forever. Returns the
+// number of deadlines the DB held.
+func deadlinesLost(stored map[string]any, result extract.ExtractResult) (bool, int) {
+	had := 0
+	for _, typ := range conf.DeadlineTypes {
+		if s, ok := stored[typ].(string); ok && s != "" {
+			had++
+		}
+	}
+	if had == 0 {
+		return false, 0
+	}
+	for _, typ := range conf.DeadlineTypes {
+		if !conf.CoerceDate(result[typ+"_deadline"]).IsZero() {
+			return false, had
+		}
+	}
+	return true, had
 }
 
 // storedMap renders a verification row's deadlines as {type: date-string}.

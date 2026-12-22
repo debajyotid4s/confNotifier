@@ -2,8 +2,10 @@ package main
 
 import (
 	"confnotifier/internal/config"
+	"confnotifier/internal/discovery"
 	"confnotifier/internal/extract"
 	"confnotifier/internal/notify"
+	"confnotifier/internal/pipeline"
 	"confnotifier/internal/store"
 	"confnotifier/internal/verify"
 	"context"
@@ -64,7 +66,9 @@ func runVerify() {
 		Attempts: 2,
 	})
 	tg := notify.NewHTTPTelegram()
-	extractor := extract.NewHTTPExtractor(client)
+	// The verifier must see the same pages the scraper did: JS-rendered and
+	// Cloudflare-protected conference sites, not just plain-HTML ones.
+	extractor := pipeline.NewProbeExtractor(discovery.NewBrowserFetcher(""), client)
 	v := verify.New(p, extractor, telegramNotifier{tg}, client)
 	sent, err := v.Run(ctx)
 	if err != nil {

@@ -1,0 +1,217 @@
+[
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://www.example.edu/cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "http://WWW.Example.Edu/cfp/"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/cfp/index.html"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/cfp/default.asp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/cfp#abstract"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/cfp?utm_source=newsletter&fbclid=abc"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/cfp?phpsessid=xyz&page=2"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu:443/cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu//cfp///deadline"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/home"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/en"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/bn"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "not a url"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": ""
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "ftp://example.edu/cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://sub.dom.example.ac.bd/cfp2026"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://icuist.org/cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://www.itcct.org/2026/call-for-papers"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://iccit.org.bd/cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://qpain.org/cfp2027"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://peeiacon.org/call-for-papers"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://cse.buet.ac.bd/nccesd2026/cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://www.example.edu/workshop-cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/icece2026/submission"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://spicscon.org/call-for-paper"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/event/icable2026"
+ },
+ {
+  "blocked": true,
+  "html": true,
+  "in": "https://facebook.com/groups/conference"
+ },
+ {
+  "blocked": false,
+  "html": false,
+  "in": "https://example.edu/cfp.pdf"
+ },
+ {
+  "blocked": false,
+  "html": false,
+  "in": "https://example.edu/image.jpg"
+ },
+ {
+  "blocked": true,
+  "html": true,
+  "in": "https://twitter.com/i/flow/login"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/research"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/faculty"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/campus-map"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://mail.example.edu/inbox"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/library"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/icece2019/cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/nccesd2015/call-for-papers"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/old-conference-2011/cfp"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://library.example.edu/dspace"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://ir.example.edu/handle/123/45"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "https://example.edu/wp-content/uploads/x"
+ },
+ {
+  "blocked": false,
+  "html": true,
+  "in": "root_year:2026:https://example.edu/cfp"
+ }
+]

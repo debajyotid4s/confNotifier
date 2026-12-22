@@ -14,7 +14,10 @@ on:
       dry_run:
         description: 'Dry run: discovery + extraction only; no DB writes or Telegram posts'
         type: boolean
-        default: false
+        # Safety default: true until the Go scraper is 100% functional. The run
+        # step below treats anything other than an explicit "false" as a dry run,
+        # so scheduled runs (which pass no input) are also dry until opted in.
+        default: true
 
 # Shared literal group so GitHub never runs the Python and Go scrape jobs at
 # once, even by mistake. The group is a literal string (not ${{ github.workflow }},
@@ -65,8 +68,12 @@ jobs:
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           TELEGRAM_CHANNEL_LINK: ${{ secrets.TELEGRAM_CHANNEL_LINK }}
         run: |
-          ARGS=""
-          if [ "$DRY" = "true" ]; then ARGS="--dry-run"; fi
+          # Dry-run is the safe default: a real run happens ONLY when dry_run is
+          # explicitly false. Scheduled triggers pass no input (DRY empty), so
+          # they stay dry until the scraper is 100% functional and opted in.
+          ARGS="--dry-run"
+          if [ "$DRY" = "false" ]; then ARGS=""; fi
+          echo "scrape args: '${ARGS:-<production run>}'"
           docker run --rm \
             -e DATABASE_URL -e OPENAI_API_KEY -e OPENAI_API_KEY_2 -e OPENAI_BASE_URL \
             -e NOTIFY_SECRET -e JWT_SECRET -e PORT \

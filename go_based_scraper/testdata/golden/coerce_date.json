@@ -1,0 +1,82 @@
+[
+ {
+  "in": "2026-12-10",
+  "out": "2026-12-10"
+ },
+ {
+  "in": "10 December 2026",
+  "out": "2026-12-10"
+ },
+ {
+  "in": "December 10, 2026",
+  "out": "2026-12-10"
+ },
+ {
+  "in": "Dec 10, 2026",
+  "out": "2026-12-10"
+ },
+ {
+  "in": "2026/12/10",
+  "out": null
+ },
+ {
+  "in": "10-12-2026",
+  "out": null
+ },
+ {
+  "in": "12/10/2026",
+  "out": "2026-10-12"
+ },
+ {
+  "in": "2026-12",
+  "out": null
+ },
+ {
+  "in": "December 2026",
+  "out": null
+ },
+ {
+  "in": "TBA",
+  "out": null
+ },
+ {
+  "in": "To be announced",
+  "out": null
+ },
+ {
+  "in": "",
+  "out": null
+ },
+ {
+  "in": null,
+  "out": null
+ },
+ {
+  "in": "10th December 2026",
+  "out": null
+ },
+ {
+  "in": "Jan 5-7, 2027",
+  "out": null
+ },
+ {
+  "in": "5 January 2027 - 7 January 2027",
+  "out": "2027-01-05"
+ },
+ {
+  "in": "2026-13-45",
+  "out": null
+ },
+ {
+  "in": "not a date at all",
+  "out": null
+ },
+ {
+  "in": 1767225600,
+  "out": null
+ },
+ {
+  "in": "2026.12.10",
+  "out": null
+ }
+]

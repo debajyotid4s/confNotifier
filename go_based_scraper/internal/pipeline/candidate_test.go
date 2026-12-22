@@ -11,12 +11,13 @@ import (
 
 // fakeExtractor returns canned page text and parses it into a conference.
 type fakeExtractor struct {
-	text      string
-	cond      bool // is_conference
-	conf      bool // confidence >= floor
-	past      bool // conference in the past
-	exhausted bool
-	calls     int // Extract invocations
+	text       string
+	cond       bool // is_conference
+	conf       bool // confidence >= floor
+	past       bool // conference in the past
+	exhausted  bool
+	calls      int // Extract (fetch) invocations
+	modelCalls int // ExtractConferences (LLM) invocations
 }
 
 func (f *fakeExtractor) Extract(ctx context.Context, url string) (string, error) {
@@ -25,6 +26,7 @@ func (f *fakeExtractor) Extract(ctx context.Context, url string) (string, error)
 }
 
 func (f *fakeExtractor) ExtractConferences(ctx context.Context, pageText, sourceURL string, prev map[string]any, now time.Time, client *extract.Client) (extract.ExtractResult, error) {
+	f.modelCalls++
 	confidence := 0.9
 	if !f.conf {
 		confidence = 0.5

@@ -20,8 +20,10 @@ type ExtractResult = map[string]any
 // ExtractConferences turns page text into a normalised conference record, or
 // returns nil when the text is too short to be worth sending to the model.
 //
-// It is the Go port of scraper/extraction/core.py:extract_conferences.
-func ExtractConferences(pageText, sourceURL string, previousDeadlines map[string]any, now time.Time, client *Client) (ExtractResult, error) {
+// It is the Go port of scraper/extraction/core.py:extract_conferences. The
+// caller's context reaches the HTTP request, so a cancelled scrape cancels the
+// in-flight completion instead of leaving it running until its own timeout.
+func ExtractConferences(ctx context.Context, pageText, sourceURL string, previousDeadlines map[string]any, now time.Time, client *Client) (ExtractResult, error) {
 	if strings.TrimSpace(pageText) == "" || len(strings.TrimSpace(pageText)) < minPageTextChars {
 		return nil, nil
 	}
@@ -30,7 +32,7 @@ func ExtractConferences(pageText, sourceURL string, previousDeadlines map[string
 	if block := formatPreviousDeadlines(previousDeadlines); block != "" {
 		userContent += block
 	}
-	parsed, err := client.Complete(context.Background(), SystemPrompt, userContent, ExtractionSchemaJSON)
+	parsed, err := client.Complete(ctx, SystemPrompt, userContent, ExtractionSchemaJSON)
 	if err != nil {
 		return nil, err
 	}

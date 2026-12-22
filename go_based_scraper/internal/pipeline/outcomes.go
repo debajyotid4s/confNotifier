@@ -33,6 +33,9 @@ const (
 	FailedSave
 	// FailedValidation: swap/context suspected — retry.
 	FailedValidation
+	// WouldExtract: dry-run only — the page was fetched and focused, and the
+	// candidate would have gone to the model.
+	WouldExtract
 )
 
 // String renders the outcome name (matches the Python enum member names).
@@ -64,6 +67,8 @@ func (o Outcome) String() string {
 		return "FAILED_SAVE"
 	case FailedValidation:
 		return "FAILED_VALIDATION"
+	case WouldExtract:
+		return "WOULD_EXTRACT"
 	}
 	return "UNKNOWN"
 }
@@ -98,6 +103,7 @@ var skippedOutcomes = map[Outcome]bool{
 	AlreadyDecided: true, DuplicateURL: true, DuplicateEdition: true,
 	StaleURL: true, NotConference: true, LowConfidence: true,
 	PastConference: true, InvalidPermanent: true, Updated: true,
+	WouldExtract: true,
 }
 
 func ptr(s string) *string { return &s }

@@ -79,18 +79,3 @@ func dateStr(v any) *string {
 		return &s
 	}
 }
-
-// ApplyDeadlineUpdate writes one deadline change: the new date, label, and the
-// previous date moved to the _previous column. Mirrors
-// scraper/verifier/persist._apply_updates for a single field.
-func ApplyDeadlineUpdate(ctx context.Context, p *Pool, confID int, typ, date, label string) error {
-	prevCol := typ + "_deadline_previous"
-	labelCol := typ + "_deadline_label"
-	dateCol := typ + "_deadline"
-	_, err := p.Exec(ctx,
-		"UPDATE conferences SET "+dateCol+" = $1, "+labelCol+" = COALESCE($2, "+labelCol+"), "+
-			prevCol+" = COALESCE("+dateCol+", "+prevCol+") "+
-			"WHERE id = $3",
-		date, label, confID)
-	return err
-}

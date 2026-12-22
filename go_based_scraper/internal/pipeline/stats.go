@@ -19,6 +19,7 @@ type RunStats struct {
 	notifications      int
 	skipped            int
 	failed             int
+	wouldExtract       int
 	quotaExhausted     bool
 }
 
@@ -87,7 +88,24 @@ func (s *RunStats) Bump(field string) {
 		s.extractionAttempts++
 	case "processed":
 		s.processed++
+	case "would_extract":
+		s.wouldExtract++
 	}
+}
+
+// AddNotifications records n announcements delivered by the pending sweep.
+func (s *RunStats) AddNotifications(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notifications += n
+}
+
+// WouldExtract returns how many candidates a dry run would have sent to the
+// model. Always 0 in a real run.
+func (s *RunStats) WouldExtract() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.wouldExtract
 }
 
 // MarkProcessed counts one candidate that ran through the pipeline (passed the

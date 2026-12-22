@@ -71,7 +71,7 @@ func TestTieredProbeEscalatesToBrowser(t *testing.T) {
 	srv := jsShellServer(t)
 	defer srv.Close()
 
-	http := NewHTTPFetcher()
+	http := NewFetcherForTest()
 	browser := NewBrowserFetcher(discoverChrome())
 	probe := NewTieredProbe(http, browser, true)
 

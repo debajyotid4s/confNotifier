@@ -53,7 +53,7 @@ func (e *HTTPExtractor) Extract(ctx context.Context, url string) (string, error)
 
 // ExtractConferences runs the LLM over page text.
 func (e *HTTPExtractor) ExtractConferences(ctx context.Context, pageText, sourceURL string, previousDeadlines map[string]any, now time.Time, client *Client) (ExtractResult, error) {
-	return ExtractConferences(pageText, sourceURL, previousDeadlines, now, client)
+	return ExtractConferences(ctx, pageText, sourceURL, previousDeadlines, now, client)
 }
 
 // DailyExhausted reflects the shared client's daily budget.
