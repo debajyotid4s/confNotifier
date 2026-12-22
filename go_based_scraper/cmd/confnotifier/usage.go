@@ -10,12 +10,14 @@ const usageText = `Usage: confnotifier <subcommand>
 
 Subcommands:
   api                          Start the HTTP API server
-  scrape [--dry-run]           Run the scraper pipeline
+  scrape [--dry-run]           Run the scraper pipeline (dry-run writes nothing)
   verify                       Run deadline verification only
   remind                       Send daily reminders
   notify-worker                Run the durable outbox delivery worker
-  notify <action>              Send notifications
-  healthcheck                  Start the health-check server`
+  healthcheck                  One-shot probe of the running API's /health
+
+Scheduled digests and bookmark alerts are served by the API's /internal/*
+routes (X-Notify-Secret); there is no separate notify subcommand.`
 
 func printUsage() {
 	io.WriteString(os.Stderr, usageText+"\n")

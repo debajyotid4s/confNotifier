@@ -67,6 +67,12 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           TELEGRAM_CHANNEL_LINK: ${{ secrets.TELEGRAM_CHANNEL_LINK }}
+          # Sites that serve a private/incomplete TLS chain (their own CA, or a
+          # chain missing an intermediate that Go will not fetch). Without this
+          # the plain-HTTP tier rejects them and every page pays the ~10s
+          # browser escalation. Public hostnames, not secrets; matching is
+          # www-insensitive (see internal/discovery/fetch_policy.go).
+          INSECURE_TLS_HOSTS: "kuet.ac.bd,mist.ac.bd,bsmmu.edu.bd"
         run: |
           # Dry-run is the safe default: a real run happens ONLY when dry_run is
           # explicitly false. Scheduled triggers pass no input (DRY empty), so
@@ -76,6 +82,6 @@ jobs:
           echo "scrape args: '${ARGS:-<production run>}'"
           docker run --rm \
             -e DATABASE_URL -e OPENAI_API_KEY -e OPENAI_API_KEY_2 -e OPENAI_BASE_URL \
-            -e NOTIFY_SECRET -e JWT_SECRET -e PORT \
+            -e NOTIFY_SECRET -e JWT_SECRET -e PORT -e INSECURE_TLS_HOSTS \
             -e TELEGRAM_BOT_TOKEN -e TELEGRAM_CHANNEL_ID -e TELEGRAM_CHANNEL_LINK \
             confnotifier:go scrape $ARGS

@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,5 +86,35 @@ func TestTLSAllowlistSkipsVerification(t *testing.T) {
 	}
 	if !strings.Contains(body, "conference page") {
 		t.Fatalf("unexpected body: %q", body)
+	}
+}
+
+// markerTransport records which transport a request was routed through.
+type markerTransport struct{ name string }
+
+func (m markerTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("routed via %s", m.name)
+}
+
+// TestTLSAllowlistIsWwwInsensitive: one allowlist entry covers both the bare
+// and www. forms, because the homepage loader tries www.<domain> first. Without
+// this, "kuet.ac.bd" would never match a request to "www.kuet.ac.bd".
+func TestTLSAllowlistIsWwwInsensitive(t *testing.T) {
+	router := &tlsRouter{
+		verified:  markerTransport{"verified"},
+		insecure:  markerTransport{"insecure"},
+		allowlist: map[string]bool{normalizeTLSHost("WWW.Kuet.ac.bd"): true},
+	}
+	for _, host := range []string{"https://www.kuet.ac.bd/x", "https://kuet.ac.bd/x", "https://KuEt.ac.BD/x"} {
+		req, _ := http.NewRequest(http.MethodGet, host, nil)
+		_, err := router.RoundTrip(req)
+		if err == nil || !strings.Contains(err.Error(), "insecure") {
+			t.Errorf("host %s was not routed to the insecure transport", host)
+		}
+	}
+	// A non-allowlisted host must still be verified.
+	req, _ := http.NewRequest(http.MethodGet, "https://example.edu/x", nil)
+	if _, err := router.RoundTrip(req); err == nil || !strings.Contains(err.Error(), "verified") {
+		t.Error("a non-allowlisted host must use the verified transport")
 	}
 }

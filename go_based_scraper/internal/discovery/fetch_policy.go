@@ -20,15 +20,24 @@ import (
 // insecureTLSHostsFromEnv reads INSECURE_TLS_HOSTS (comma-separated hostnames)
 // — the explicit allowlist for sites that serve a private/self-signed cert
 // (kuet, mist, bsmmu do). Every other host is verified normally.
+//
+// Hosts are stored www-insensitive (see normalizeTLSHost) so a single entry
+// like "kuet.ac.bd" also covers the "www.kuet.ac.bd" variant the loader tries.
 func insecureTLSHostsFromEnv() map[string]bool {
 	out := map[string]bool{}
 	for _, h := range strings.Split(os.Getenv("INSECURE_TLS_HOSTS"), ",") {
-		h = strings.ToLower(strings.TrimSpace(h))
-		if h != "" {
+		if h = normalizeTLSHost(h); h != "" {
 			out[h] = true
 		}
 	}
 	return out
+}
+
+// normalizeTLSHost lowercases a hostname and strips a leading "www.", so the
+// allowlist and the request hostname are compared on the same form.
+func normalizeTLSHost(h string) string {
+	h = strings.ToLower(strings.TrimSpace(h))
+	return strings.TrimPrefix(h, "www.")
 }
 
 // tlsRouter sends a request through the unverified transport only when its host
@@ -39,7 +48,7 @@ type tlsRouter struct {
 }
 
 func (r *tlsRouter) RoundTrip(req *http.Request) (*http.Response, error) {
-	if r.allowlist[strings.ToLower(req.URL.Hostname())] {
+	if r.allowlist[normalizeTLSHost(req.URL.Hostname())] {
 		return r.insecure.RoundTrip(req)
 	}
 	return r.verified.RoundTrip(req)

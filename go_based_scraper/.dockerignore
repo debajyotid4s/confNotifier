@@ -1,0 +1,26 @@
+# Build-context filter for Dockerfile.api (context: go_based_scraper/).
+#
+# The final image only receives the compiled binary, but everything copied here
+# still lands in the builder layer and the build cache. Keep secrets, captured
+# logs and test-only material out of it.
+
+# Secrets and local environment
+.env
+.env.*
+
+# Captured run logs and reports
+logs_*/
+*.log
+verify_report.log
+
+# Local build artifacts
+verify
+*.test
+
+# Test-only material (golden fixtures and Python oracle live in the repo, not
+# the runtime image; `go build` never reads them)
+testdata/
+tools/
+
+# Docs and notes
+*.md
