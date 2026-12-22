@@ -60,6 +60,9 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_KEY_2: ${{ secrets.OPENAI_API_KEY_2 }}
+          # Optional third rotation key; unset secret resolves to empty and the
+          # key pool skips blank entries (config.OpenAIKeys).
+          OPENAI_API_KEY_3: ${{ secrets.OPENAI_API_KEY_3 }}
           OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
           NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
           JWT_SECRET: ${{ secrets.JWT_SECRET || 'scrape-dummy-jwt-secret' }}
@@ -81,7 +84,8 @@ jobs:
           if [ "$DRY" = "false" ]; then ARGS=""; fi
           echo "scrape args: '${ARGS:-<production run>}'"
           docker run --rm \
-            -e DATABASE_URL -e OPENAI_API_KEY -e OPENAI_API_KEY_2 -e OPENAI_BASE_URL \
+            -e DATABASE_URL -e OPENAI_API_KEY -e OPENAI_API_KEY_2 -e OPENAI_API_KEY_3 \
+            -e OPENAI_BASE_URL \
             -e NOTIFY_SECRET -e JWT_SECRET -e PORT -e INSECURE_TLS_HOSTS \
             -e TELEGRAM_BOT_TOKEN -e TELEGRAM_CHANNEL_ID -e TELEGRAM_CHANNEL_LINK \
             confnotifier:go scrape $ARGS
