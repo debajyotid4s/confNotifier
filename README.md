@@ -20,15 +20,15 @@ A **three-component pipeline** that discovers, extracts, and distributes confere
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                     SCRAPER PIPELINE                            │
+│                     SCRAPER PIPELINE (Go)                       │
 │  72 university homepages + curated sources, one config file     │
-│  → pattern classifier → Playwright → Gemini 2.5 Flash            │
+│  → pattern classifier → headless Chrome → Groq gpt-oss-120b     │
 │  → PostgreSQL (Neon) → Telegram channel + FCM push               │
 └──────────────┬──────────────────────────┬───────────────────────┘
                │                          │
                ▼                          ▼
     ┌─────────────────┐      ┌──────────────────────┐
-    │  TELEGRAM BOT   │      │   FASTAPI BACKEND     │
+    │  TELEGRAM BOT   │      │     GO BACKEND       │
     │  Channel posts  │      │   REST API + FCM      │
     │  + daily digest │      │   Auth + Bookmarks    │
     └─────────────────┘      │   + Push notifs       │
@@ -45,11 +45,11 @@ A **three-component pipeline** that discovers, extracts, and distributes confere
 
 ### How Discovery Works
 
-The scraper runs **5× daily** via GitHub Actions. Candidate URLs come from two discovery runners — both driven by the single `config/sources.json` — and pass through one classifier (`scraper/patterns/`):
+The scraper runs **5× daily** via GitHub Actions. Candidate URLs come from two discovery runners — both driven by the single `config/sources.json` — and pass through one classifier (`go_based_scraper/internal/conf` patterns + `internal/pipeline` precheck):
 
 1. **University Homepage Scanning** — scans the 72 `regular` university homepages for outbound links. A link is a candidate only when it carries a *positive* conference signal — an acronym-shaped host label (`icerie.sust.edu`), a known conference acronym, explicit CFP wording ("call for papers"), an event-word+year path (`/conference-2027/`) or acronym+year path (`/jicirsigc-2027`). Negative signals reject the rest: social/publisher hosts, admin path segments (`notice`, `gallery`, `admission`, …), archival wording ("past", "proceedings"), non-HTML assets, and any URL whose newest year is outside `[current−1, current+3]`. Every rejection is logged with its reason.
 
-2. **Curated conference sources** — the `path_probe` / `subdomain_probe` / `conf_info_bd` entries: year-templated URL probing (`/{year}/`, `?year=`, …), prefix+year subdomain sweeps for SUST/KUET/RUET prefixes, and the conf.info.bd community table. (Certificate-transparency monitoring via CertSpotter/crt.sh was retired — every source now lives in the unified config.)
+2. **Curated conference sources** — the `path_probe` / `subdomain_probe` entries: year-templated URL probing (`/{year}/`, `?year=`, …) and prefix+year subdomain sweeps for prioritised universities. Certificate-transparency discovery (crt.sh) runs as an independent fail-open sweep: every never-seen `.ac.bd`/`.edu.bd` host from the certificate log is filtered through the same hostname classifier before it can become a candidate.
 
 ### How the Resolver Stays Current
 
@@ -62,36 +62,36 @@ Static config (`config/sources.json`: base URLs, candidate patterns, cadence —
 
 ### How Extraction Works
 
-Each candidate is passed to **Gemini 2.5 Flash** through three layers built for unattended free-tier operation:
+Each candidate is passed to **Groq `gpt-oss-120b`** (OpenAI-compatible API) through three layers built for unattended free-tier operation:
 
-- **Focused input** (`scraper/textfocus.py`) — important-dates tables routinely sit 20k+ characters into a homepage. Instead of truncating to the first 8k chars, the page head plus every date/deadline-mentioning region (ranked, date-bearing regions first) is sent within a 14k budget.
-- **JSON repair** (`scraper/extractor.py`) — fence-wrapped, trailing-comma and token-truncated replies are salvaged instead of burning up to 9 retry calls from the daily budget of 60.
-- **Strict sanitisation** (`scraper/schema.py`) — dates are parsed leniently but accepted strictly: placeholders ("TBA"), impossible calendar dates, implausible years, and post-conference deadlines are dropped before storage; end-before-start ordering is enforced.
+- **Focused input** (`internal/conf` text focus) — important-dates tables routinely sit 20k+ characters into a homepage. Instead of truncating to the first 8k chars, the page head plus every date/deadline-mentioning region (ranked, date-bearing regions first) is sent within a 14k budget.
+- **JSON repair** (`internal/extract`) — fence-wrapped, trailing-comma and token-truncated replies are salvaged instead of burning retry calls.
+- **Strict sanitisation** (`internal/conf`) — dates are parsed leniently but accepted strictly: placeholders ("TBA"), impossible calendar dates, implausible years, and post-conference deadlines are dropped before storage; end-before-start ordering is enforced.
 
 The model returns title, dates, city, organizer, category, description, confidence, and both submission deadlines with their quoted page context. Validation then catches abstract↔full-paper swaps (two-way only), mislabelled contexts (including "camera ready" / "registration" wording), and all-deadlines-past stale editions — each classified as *permanent* (page property, never retried) or *transient* (retry with widening backoff).
 
-Three API keys rotate round-robin with independent 5 RPM / 20 RPD limiters.
+API keys run in a per-key pool (`internal/extract/pool.go`): each key carries its own RPM/RPD/TPM limiters (30 rpm / 1000 rpd / 8000 tpm — the Groq free tier), requests pick a key that can serve now, 401/403 retires a key for the process, and 429s wait the provider's `Retry-After`.
 
 ### How Deduplication Works
 
-Two layers (`scraper/dedup.py`):
+Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory index in `internal/store`):
 
 1. **URL canonicalisation** — `http://www.X/home/`, `https://x/index.html` and `https://X` fold onto one key (scheme/host/www/index-files/tracking-params/redundant tails).
 2. **Edition identity** — the same conference edition published under two different URLs is caught by `(title-acronym | significant-title-words) + edition-year`, matched in memory against an index loaded once per run. The same edition merges into the existing row; the next edition is correctly treated as new.
 
 ### How Notification Works
 
-- **Telegram channel** — new conferences with a deadline inside 30 days are posted with urgency formatting; deadline changes are posted as strikethrough updates (`~~Aug 15~~ → Sep 30 📝`); posted message ids are stored so false alerts can be retracted automatically.
-- **Android push (FCM)** — per-user alerts for bookmarked conferences (`changed` / `urgent_24h` / `approaching`), deduplicated durably via `notification_log` and idempotently per day via Redis markers; dead tokens reported by FCM are pruned automatically; morning/evening digests broadcast to a topic.
-- **Deadline re-verification** — every 8 hours, upcoming conferences are re-extracted (`raw_source` page first, since the model-reported website often lacks dates); backward deadline moves are rejected unless they correct a previously misplaced value.
+- **Telegram channel** — new conferences with a deadline inside 30 days are posted with urgency formatting; deadline changes are posted as strikethrough updates (`~~Aug 15~~ → Sep 30 📝`).
+- **Android push (FCM)** — per-user alerts for bookmarked conferences (`changed` / `urgent_24h` / `approaching`) flow through a durable outbox with a delivery worker: at-least-once delivery, retry with backoff, dead-letter on permanent failure; dead tokens reported by FCM are pruned automatically. Notification dedup is durable via `notification_log` / `delivery_attempts` in Postgres (no Redis — Postgres is the single source of truth).
+- **Deadline re-verification** — the guarded last step of every scrape (and the standalone `verify` subcommand): upcoming conferences are re-extracted and validated deadline changes are applied and announced; backward moves are rejected unless they correct a previously misplaced value; an 8-hour interval guard prevents duplicate runs.
 
 ### How the API Stays Fast
 
-- One query per request: the conference SELECT LEFT JOINs the normalized deadline child table twice (abstract / full paper) with wide-column fallback expressed once in SQL — previously 2–3 round-trips per request.
-- Cache invalidation by **generation counters**: bumping one integer supersedes a whole cache namespace, replacing per-key SCAN-and-delete walks.
-- Connection pool with a server-side statement timeout (default 8s, `DB_STATEMENT_TIMEOUT_MS`) applied per request via `SET LOCAL` — deliberately *not* a startup-packet parameter, which PgBouncer rejects; a slow query can no longer pin pooled connections.
+- One query per request: the conference SELECT LEFT JOINs the normalized deadline child table twice (abstract / full paper) with wide-column fallback expressed once in SQL.
+- `pgx` connection pool with a server-side statement timeout (`DB_STATEMENT_TIMEOUT_MS`); a slow query cannot pin pooled connections.
 - Partial indexes on the exact predicates the hot queries use (deadline ranges, unnotified rows, soft-deleted-free user lookups).
-- gzip on JSON responses; per-user bookmark state layered onto a shared cached payload.
+- gzip on JSON responses; rate limiting on public conference reads; per-user bookmark state layered onto the shared payload.
+- Auth: Firebase ID tokens verified into HS256 JWTs with token-version counters in Postgres (revocation is a column bump — no Redis).
 
 ---
 
@@ -107,16 +107,16 @@ Two layers (`scraper/dedup.py`):
 
 | Component | Technology | Purpose |
 |-----------|-----------|---------|
-| **Scraper** | Python 3.11, Playwright, BeautifulSoup, curl | 3-tier fetch across 72 university sites |
-| **Classifier** | `scraper/patterns.py` | Single source of truth for "is this a CFP?" |
-| **LLM** | Gemini 2.5 Flash (3-key rotation) | Structured extraction with JSON repair |
-| **Database** | Neon PostgreSQL | Conferences, seen-links state machine, users, devices |
-| **API** | FastAPI, psycopg2 pool, Redis | REST backend with generation-based caching |
-| **Auth** | Firebase Auth + Google Sign-In + JWT | Passwordless, revocable tokens (token-version counters) |
+| **Scraper** | Go, chromedp (headless Chrome) | Tiered fetch (HTTP → browser) across 72 university sites |
+| **Classifier** | `go_based_scraper/internal/conf` | Single source of truth for "is this a CFP?" |
+| **LLM** | Groq `gpt-oss-120b` (OpenAI-compatible, per-key rate-limit pool) | Structured extraction with JSON repair |
+| **Database** | Neon PostgreSQL | Conferences, seen-links state machine, users, devices, outbox |
+| **API** | Go, `pgx` pool, no Redis | REST backend; Postgres is the single source of truth |
+| **Auth** | Firebase Auth + JWT | Passwordless, revocable tokens (token-version counters) |
 | **Telegram** | Bot API | New-conference posts, change alerts, daily digest |
 | **Android** | Kotlin, Compose, Material3, Hilt, Room | Calendar, bookmarks, offline cache, push |
-| **Push** | Firebase Cloud Messaging | Targeted alerts + topic digests, dead-token pruning |
-| **CI/CD** | GitHub Actions | 5×/day scraper, daily digest, Postgres-backed test suite |
+| **Push** | Firebase Cloud Messaging | Targeted alerts via durable outbox, dead-token pruning |
+| **CI/CD** | GitHub Actions | 5×/day scraper (dry-run by default), Postgres-backed Go test suite |
 
 ---
 
@@ -145,9 +145,9 @@ Two layers (`scraper/dedup.py`):
 - **One config for all discovery** — `config/sources.json` replaced `universities.json` / `special_sources.json` / `specials.json` (all retired and git-ignored); each entry's `type` identity decides how its live URLs are built.
 - **Static config, learned state** — edition math never hardcodes a year: the probe window derives from `max(last_known_year, last_confirmed_year)` at runtime, and the learned `working_candidate` doubles as a drift detector.
 - **Legacy columns retired and dropped** — `submission_deadline(_2)` are gone from the schema; only the named deadline columns are read or written.
-- **Per-operation DB connections in the scraper, pool in the API** — Neon kills idle connections; the scraper's minutes-long phases cannot hold one, while request-serving benefits from pooling + keepalives + statement timeouts.
-- **Fail-open vs fail-closed** — Redis loss degrades caching/rate limiting (fail open) but blocks JWT issuance/revocation (fail closed): a revoked token must never pass because Redis was down.
-- **Idempotent internal endpoints** — every `/internal/*` job carries a Redis sent-marker plus durable `notification_log` dedup, so cron double-fires never spam users.
+- **One pool everywhere** — scraper and API both run on `pgx` pools with server-side statement timeouts; Postgres is the single source of truth (Redis was dropped: no cache-generation counters, no sent-markers to keep in sync).
+- **Revocation fails closed** — JWT revocation is a `users.token_version` bump in Postgres; a token check never passes because an external cache was down.
+- **Idempotent internal endpoints** — every `/internal/*` job is gated by a shared secret (`X-Notify-Secret`) and its effects recorded durably in Postgres, so cron double-fires never spam users.
 - **Room cache** — the Android app works offline after first load with TTL-based freshness.
 
 ---
@@ -155,21 +155,22 @@ Two layers (`scraper/dedup.py`):
 ## Operations
 
 ```bash
-# Local test suite (no database needed)
-pip install -e '.[dev]'
-pytest tests/
+cd go_based_scraper
 
-# Full suite including SQL integration tests (needs PostgreSQL 15+)
-createdb conftest
-psql -d conftest -f db/schema_base.sql
-TEST_DATABASE_URL=postgresql://... pytest tests/
+# Unit + race tests (no database needed)
+go test -race ./...
+
+# Full suite including SQL integration tests (needs PostgreSQL 16+)
+createdb conftest_go
+psql -d conftest_go -f ../db/schema_base.sql
+TEST_DATABASE_URL=postgresql://... DATABASE_URL=postgresql://... go test -tags integration -p 1 ./...
 ```
 
-`db/schema_base.sql` is the single canonical schema (applied twice in CI to prove idempotency). There are no versioned migration files: schema changes are applied by hand in the Neon SQL editor while the work happens, and `schema_base.sql` is updated in the same commit. One-off data cleanups live in `db/dedup.sql` (manual ops script).
+`db/schema_base.sql` is the single canonical schema (applied in CI to prove idempotency). There are no versioned migration files: schema changes are applied by hand in the Neon SQL editor while the work happens, and `schema_base.sql` is updated in the same commit. One-off data cleanups live in `db/dedup.sql` (manual ops script); `db/maint.sh verify` runs the full backup/restore + least-privilege gate.
 
-The schema file is idempotent and safe to re-run. The CI pipeline builds the schema from nothing on every push, checks every API route registers, lints with pyflakes, then runs the full suite.
+The Go CI pipeline (`.github/workflows/go.yml`) builds the schema from nothing on every push, then runs format/vet/race tests and the Postgres-backed integration suite.
 
-Deployment: scraper on GitHub Actions cron; API on Render (`render.yaml`); Neon Postgres; Upstash/free Redis optional (degrades gracefully without it).
+Deployment: scraper on GitHub Actions cron (`Go Scraper` workflow, dry-run by default until signed off); API containerised (`go_based_scraper/Dockerfile.api`) for Render; Neon Postgres — no Redis.
 
 ---
 
