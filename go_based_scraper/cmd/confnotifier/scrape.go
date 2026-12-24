@@ -147,5 +147,18 @@ func runScrape() error {
 	if result.Failed > 0 {
 		log.Printf("scrape run complete: %d failed candidate(s) queued for retry", result.Failed)
 	}
+
+	// Deadline verification is the guarded last step of a real scrape, exactly
+	// as in the Python runner (scraper/pipeline/runner/runner.py: verify_deadlines
+	// wrapped in try/except). A verification failure is logged, never fatal —
+	// the scrape itself completed. Dry-run skips it: the verifier writes
+	// deadline updates and can post Telegram change notifications.
+	if !dryRun {
+		if sent, verr := runDeadlineVerification(ctx, p, extractor, client, telegramNotifier{tg}); verr != nil {
+			log.Printf("deadline_verification: uncaught error: %v", verr)
+		} else if sent > 0 {
+			log.Printf("deadline_verification: %d change notification(s) sent", sent)
+		}
+	}
 	return nil
 }
