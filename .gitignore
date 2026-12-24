@@ -129,3 +129,17 @@ go_based_scraper/verify
 # Local tooling state and captured run logs — never committed
 .serena/
 go_based_scraper/logs_*/
+
+# Python implementation — kept locally for reference only; this repo is
+# Go-only (go_based_scraper/ is canonical). These paths are untracked on
+# purpose: the Python scraper/API failed for missing GOOGLE_AI_KEY secrets
+# (project moved to Groq) and Go replaced them. Do not re-add.
+/scraper/
+/tests/
+/api/
+/data_collection/
+/pyproject.toml
+/render.yaml
+/.github/workflows/scraper.yml
+/.github/workflows/daily_reminder.yml
+/.github/workflows/ci.yml
