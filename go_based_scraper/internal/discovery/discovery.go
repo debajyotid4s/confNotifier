@@ -78,7 +78,7 @@ func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
 		_ = known
 	}
 
-	// Special sources: path_probe / subdomain_probe / conf_info_bd.
+	// Special sources: path_probe / subdomain_probe.
 	if len(special) > 0 {
 		newCands, newRows := d.runSpecial(ctx, special)
 		candidates = append(candidates, newCands...)
@@ -154,8 +154,6 @@ func (d *Discoverer) runSpecial(ctx context.Context, sources []Source) ([]string
 			confirmed, _ = handlePathProbe(ctx, s, disc, state, probe)
 		case "subdomain_probe":
 			confirmed = handleSubdomainProbe(ctx, s, disc, state, probe)
-		case "conf_info_bd":
-			confirmed = handleConfInfoBD(ctx, s, disc, probe)
 		default:
 			continue
 		}
@@ -198,7 +196,7 @@ func (d *Discoverer) runSpecial(ctx context.Context, sources []Source) ([]string
 func specialSources(sources []Source) []Source {
 	out := []Source{}
 	for _, s := range sources {
-		if s.Type == "path_probe" || s.Type == "subdomain_probe" || s.Type == "conf_info_bd" {
+		if s.Type == "path_probe" || s.Type == "subdomain_probe" {
 			out = append(out, s)
 		}
 	}

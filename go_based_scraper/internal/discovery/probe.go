@@ -127,8 +127,8 @@ type TieredProbe struct {
 	bodiesSeen int
 }
 
-// NewTieredProbe builds a probe. verify=false skips year checks
-// (conf_info_bd). A non-nil browser is appended as the final escalation tier.
+// NewTieredProbe builds a probe. verify=false skips year checks. A non-nil
+// browser is appended as the final escalation tier.
 func NewTieredProbe(h *HTTPFetcher, browser *BrowserFetcher, verify bool) *TieredProbe {
 	if h == nil {
 		h = NewHTTPFetcher()

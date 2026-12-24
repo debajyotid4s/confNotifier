@@ -24,21 +24,20 @@ type Source struct {
 	DiscoverLinks bool     `json:"discover_links"`
 }
 
-// LoadSources reads the unified discovery config. It merges two files so the
-// loader stays compatible with the on-disk split: config/sources.json holds the
-// "regular" university homepages and config/specials.json holds the
-// "path_probe" / "subdomain_probe" / "conf_info_bd" entries. The merged slice is
-// returned in sources.json order followed by specials.json order.
+// LoadSources reads the unified discovery config: config/sources.json holds
+// every entry ("regular" homepages plus "path_probe" / "subdomain_probe"
+// specials). The legacy config/specials.json is NOT read — Python retired it
+// (scraper/sources/config.py: "no longer read anywhere") and its entries were
+// merged into sources.json; reading both would double-load the specials and
+// resurrect the dropped conf_info_bd aggregator.
 //
 // The config directory is resolved relative to the current working directory,
 // searching upward through parent directories so the scraper works whether it
 // is launched from the repo root or from go_based_scraper/. A missing or
-// malformed file degrades to "no sources from that file" rather than aborting.
+// malformed file degrades to "no sources" rather than aborting.
 func LoadSources(path string) []Source {
 	cfgDir := configDir()
-	sources := readSourcesFile(filepath.Join(cfgDir, "config", "sources.json"))
-	specials := readSourcesFile(filepath.Join(cfgDir, "config", "specials.json"))
-	return append(sources, specials...)
+	return readSourcesFile(filepath.Join(cfgDir, "config", "sources.json"))
 }
 
 // configDir locates the config/ directory holding sources.json and
