@@ -90,8 +90,11 @@ const notifyWorkerPoll = 5 * time.Second
 // so only one worker delivers at a time, reconciles rows a crashed worker left
 // stuck in 'delivering', then pumps until interrupted by SIGINT/SIGTERM.
 func runNotifyWorker() {
-	if _, err := config.Load(); err != nil {
-		log.Fatalf("config error: %v", err)
+	// The worker needs only the database and the Firebase service account — no
+	// LLM, JWT or notify secrets. Fail fast on a missing DATABASE_URL instead of
+	// requiring the full scraper config (it never uses any of those vars).
+	if strings.TrimSpace(os.Getenv("DATABASE_URL")) == "" {
+		log.Fatalf("missing required env var: DATABASE_URL")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

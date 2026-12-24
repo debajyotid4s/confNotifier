@@ -134,12 +134,12 @@ go_based_scraper/logs_*/
 # Go-only (go_based_scraper/ is canonical). These paths are untracked on
 # purpose: the Python scraper/API failed for missing GOOGLE_AI_KEY secrets
 # (project moved to Groq) and Go replaced them. Do not re-add.
+# (render.yaml was removed with them but is BACK as the Go API blueprint.)
 /scraper/
 /tests/
 /api/
 /data_collection/
 /pyproject.toml
-/render.yaml
 /.github/workflows/scraper.yml
 /.github/workflows/daily_reminder.yml
 /.github/workflows/ci.yml

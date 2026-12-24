@@ -1,0 +1,19 @@
+# Build stage (identical to Dockerfile.api)
+FROM golang:1.26-bookworm AS builder
+WORKDIR /app
+COPY . .
+RUN CGO_ENABLED=0 go build -o confnotifier ./cmd/confnotifier
+
+# Final image: the same binary, but the CMD runs the durable outbox delivery
+# worker instead of the HTTP API. The worker claims due outbox rows and sends
+# them via FCM (bookmark alerts, digests), recording delivered/retried/
+# dead-lettered outcomes. It holds a single-instance 'notify_worker' job
+# lease, so only one worker delivers at a time.
+#
+# Required env: DATABASE_URL, FIREBASE_SERVICE_ACCOUNT_JSON.
+FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /app
+COPY --from=builder /app/confnotifier .
+USER nonroot
+ENTRYPOINT ["/app/confnotifier"]
+CMD ["notify-worker"]
