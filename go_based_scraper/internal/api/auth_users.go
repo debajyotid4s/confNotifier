@@ -3,15 +3,11 @@ package api
 import (
 	"confnotifier/internal/store"
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"math"
 	"net/http"
-	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // upsertUser finds or creates the user for a verified identity, then issues a JWT.
@@ -177,31 +173,4 @@ func (s *Server) writeLogin(w http.ResponseWriter, uid, username, email string) 
 		return
 	}
 	writeJSON(w, http.StatusOK, loginResponse(token, uid, username, email))
-}
-
-// loginResponse is the POST /auth/login body.
-func loginResponse(token, uid, username, email string) map[string]any {
-	return map[string]any{
-		"token": token,
-		"user": map[string]any{
-			"id":       uid,
-			"username": username,
-			"email":    email,
-		},
-	}
-}
-
-// containsConstraint reports whether the Postgres constraint name for a unique
-// violation mentions want (e.g. "email" matches users_email_key).
-func containsConstraint(err error, want string) bool {
-	return strings.Contains(strings.ToLower(constraintName(err)), want)
-}
-
-// constraintName extracts the violating constraint name, or "".
-func constraintName(err error) string {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		return pgErr.ConstraintName
-	}
-	return ""
 }
