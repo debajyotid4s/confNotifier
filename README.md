@@ -47,7 +47,9 @@ A **three-component pipeline** that discovers, extracts, and distributes confere
 
 The scraper runs **5× daily** via GitHub Actions. Candidate URLs come from two discovery runners — both driven by the single `config/sources.json` — and pass through one classifier (`go_based_scraper/internal/conf` patterns + `internal/pipeline` precheck):
 
-1. **University Homepage Scanning** — scans the 72 `regular` university homepages for outbound links. A link is a candidate only when it carries a *positive* conference signal — an acronym-shaped host label (`icerie.sust.edu`), a known conference acronym, explicit CFP wording ("call for papers"), an event-word+year path (`/conference-2027/`) or acronym+year path (`/jicirsigc-2027`). Negative signals reject the rest: social/publisher hosts, admin path segments (`notice`, `gallery`, `admission`, …), archival wording ("past", "proceedings"), non-HTML assets, and any URL whose newest year is outside `[current−1, current+3]`. Every rejection is logged with its reason.
+1. **University Homepage Scanning** — scans the 72 `regular` university homepages for outbound links. A link is a candidate only when it carries a *positive* conference signal — an acronym-shaped host label (`icerie.sust.edu`), a known conference acronym, explicit CFP wording ("call for papers"), an event-word+year path (`/conference-2027/`) or acronym+year path (`/jicirsigc-2027`). Negative signals reject the rest: social/publisher hosts, admin path segments (`notice`, `gallery`, `admission`, …), archival wording ("past", "proceedings"), non-HTML assets, and any URL whose newest year is outside `[current−1, current+3]`. Every rejection is logged with its reason. Six homepages load at a time: plain HTTP first, then one shared headless Chrome. When a site refuses us, its latest public Internet Archive copy is read instead (up to a year old for homepages, 60 days for conference pages).
+
+A visited link is never opened again as new, conference or not. A site that keeps one address for every edition is opened once more when the new year is live on it (QPAIN 2026, then QPAIN 2027).
 
 2. **Curated conference sources** — the `path_probe` / `subdomain_probe` entries: year-templated URL probing (`/{year}/`, `?year=`, …) and prefix+year subdomain sweeps for prioritised universities. Certificate-transparency discovery (crt.sh) runs as an independent fail-open sweep: every never-seen `.ac.bd`/`.edu.bd` host from the certificate log is filtered through the same hostname classifier before it can become a candidate.
 
@@ -116,7 +118,7 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 | **Telegram** | Bot API | New-conference posts, change alerts, daily digest |
 | **Android** | Kotlin, Compose, Material3, Hilt, Room | Calendar, bookmarks, offline cache, push |
 | **Push** | Firebase Cloud Messaging | Targeted alerts via durable outbox, dead-token pruning |
-| **CI/CD** | GitHub Actions | 5×/day scraper (dry-run by default), Postgres-backed Go test suite |
+| **CI/CD** | GitHub Actions | 5×/day scraper (manual runs default to dry-run), Postgres-backed Go test suite |
 
 ---
 
@@ -152,6 +154,20 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 
 ---
 
+## Repository Layout
+
+| Path | Contents |
+|------|----------|
+| `go_based_scraper/` | Go module: scraper, Telegram digest, API and worker |
+| `config/sources.json` | Every site the scraper watches |
+| `db/` | `schema_base.sql`, `maint.sh`, and one-off scripts in `cleanup/` |
+| `.github/workflows/` | `go-scraper` (5×/day), `daily-reminder` (one Telegram digest), `go` (CI), `db-check` (manual) |
+| `Call4Paper/` | Android app |
+| `docs/` | Migration plan, app worklist, architecture diagram |
+| `render.yaml` | API deployment, for later |
+
+---
+
 ## Operations
 
 ```bash
@@ -166,11 +182,11 @@ psql -d conftest_go -f ../db/schema_base.sql
 TEST_DATABASE_URL=postgresql://... DATABASE_URL=postgresql://... go test -tags integration -p 1 ./...
 ```
 
-`db/schema_base.sql` is the single canonical schema (applied in CI to prove idempotency). There are no versioned migration files: schema changes are applied by hand in the Neon SQL editor while the work happens, and `schema_base.sql` is updated in the same commit. One-off data cleanups live in `db/dedup.sql` (manual ops script); `db/maint.sh verify` runs the full backup/restore + least-privilege gate.
+`db/schema_base.sql` is the single canonical schema (applied in CI to prove idempotency). There are no versioned migration files: schema changes are applied by hand in the Neon SQL editor while the work happens, and `schema_base.sql` is updated in the same commit. One-off data cleanups live in `db/cleanup/dedup.sql` (manual ops script); `db/maint.sh verify` runs the full backup/restore + least-privilege gate.
 
 The Go CI pipeline (`.github/workflows/go.yml`) builds the schema from nothing on every push, then runs format/vet/race tests and the Postgres-backed integration suite.
 
-Deployment: scraper on GitHub Actions cron (`Go Scraper` workflow, dry-run by default until signed off); API containerised (`go_based_scraper/Dockerfile.api`) for Render; Neon Postgres — no Redis.
+Deployment: scraper on GitHub Actions cron (`Go Scraper` workflow; scheduled runs are production, manual runs default to dry-run), daily digest from the `Daily Reminder` workflow; API containerised (`go_based_scraper/Dockerfile.api`) for Render; Neon Postgres — no Redis.
 
 ---
 
@@ -183,12 +199,12 @@ Deployment: scraper on GitHub Actions cron (`Go Scraper` workflow, dry-run by de
 - [ ] **Paper submission tracker** — let users mark which conferences they've submitted to and track review status
 - [ ] **ICLR/NeurIPS/ICML integration** — expand beyond Bangladesh to major international conferences
 - [ ] **Smart reminders** — increase notification frequency as a deadline approaches (weekly → daily → hourly)
-- [ ] **Previous-deadline exposure in the API contract** — surface `deadline_previous` so the app can show "extended" chips like the Telegram channel does (see `ANDROID_APP_TODO.md`)
-- [ ] **Token refresh endpoint** — remove the weekly forced re-login (see `ANDROID_APP_TODO.md`)
+- [ ] **Previous-deadline exposure in the API contract** — surface `deadline_previous` so the app can show "extended" chips like the Telegram channel does (see `docs/ANDROID_APP_TODO.md`)
+- [ ] **Token refresh endpoint** — remove the weekly forced re-login (see `docs/ANDROID_APP_TODO.md`)
 - [ ] **iOS app** — SwiftUI companion for iPhone users
 - [ ] **Web dashboard** — browser interface for researchers without Android devices
 
-See [`ANDROID_APP_TODO.md`](ANDROID_APP_TODO.md) for the deferred app-level worklist.
+See [`docs/ANDROID_APP_TODO.md`](docs/ANDROID_APP_TODO.md) for the deferred app-level worklist.
 
 ---
 

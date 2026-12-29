@@ -23,6 +23,7 @@ var titleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 type TieredProbe struct {
 	http    *HTTPFetcher
 	browser *BrowserFetcher
+	archive *ArchiveFetcher // optional, for extraction only
 	verify  bool
 	cache   map[string][]string
 	// bodiesSeen counts fetched bodies; >0 distinguishes "unreachable" from
@@ -39,6 +40,18 @@ func NewTieredProbe(h *HTTPFetcher, browser *BrowserFetcher, verify bool) *Tiere
 	return &TieredProbe{http: h, browser: browser, verify: verify, cache: map[string][]string{}}
 }
 
+// WithArchive lets extraction read the public archive copy of a page whose site
+// refuses us.
+func (p *TieredProbe) WithArchive(a *ArchiveFetcher) *TieredProbe {
+	p.archive = a
+	return p
+}
+
+// WithoutArchive returns a probe over the same tiers that reads live pages only.
+func (p *TieredProbe) WithoutArchive() *TieredProbe {
+	return NewTieredProbe(p.http, p.browser, p.verify)
+}
+
 // fetchAll runs every tier in order and returns the first non-empty body,
 // caching it. Returns "" when no tier yields content.
 func (p *TieredProbe) fetchAll(ctx context.Context, url string) string {
@@ -51,7 +64,7 @@ func (p *TieredProbe) fetchAll(ctx context.Context, url string) string {
 		p.cache[url] = []string{body}
 		return body
 	}
-	if p.browser != nil && !errors.Is(err, errPageNotFound) {
+	if p.browser != nil && !pageNotFound(err) {
 		if body, err := p.browser.fetch(ctx, url); err == nil && body != "" {
 			p.bodiesSeen++
 			p.cache[url] = []string{body}
@@ -86,22 +99,32 @@ func (p *TieredProbe) FetchForExtraction(ctx context.Context, url string) (strin
 	if body != "" && !LooksLikeShell(body) {
 		return stripHTML(body), nil
 	}
+	blocked := refused(httpErr) || isCloudflareChallenge(body)
 	httpWhy := "no body"
 	if body != "" {
 		httpWhy = "page is a JS/challenge shell"
 	} else if httpErr != nil {
 		httpWhy = httpErr.Error()
 	}
-	if p.browser == nil {
-		return "", fmt.Errorf("http tier: %s; browser tier: unavailable", httpWhy)
+	browserWhy := "unavailable"
+	if p.browser != nil {
+		rendered, err := p.browser.fetch(ctx, url)
+		if err == nil && rendered != "" {
+			return sanitizeRendered(rendered), nil
+		}
+		browserWhy = "empty body"
+		if err != nil {
+			browserWhy = err.Error()
+		}
 	}
-	rendered, err := p.browser.fetch(ctx, url)
-	if err == nil && rendered != "" {
-		return sanitizeRendered(rendered), nil
-	}
-	browserWhy := "empty body"
-	if err != nil {
-		browserWhy = err.Error()
+	if blocked && p.archive != nil {
+		copied, _, err := p.archive.fetch(ctx, url, archivePageAge)
+		if err == nil && !LooksLikeShell(copied) {
+			return stripHTML(copied), nil
+		}
+		if err != nil {
+			browserWhy += "; " + err.Error()
+		}
 	}
 	return "", fmt.Errorf("http tier: %s; browser tier: %s", httpWhy, browserWhy)
 }

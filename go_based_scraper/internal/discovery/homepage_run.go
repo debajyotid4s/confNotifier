@@ -21,6 +21,7 @@ func (d *Discoverer) scanHomepages(ctx context.Context, domains []string) ([]str
 	loader := &homepageLoader{
 		http:       NewHTTPFetcher(),
 		browser:    d.browser,
+		archive:    NewArchiveFetcher(),
 		strategies: d.loadStrategies(ctx),
 		log:        d.log,
 	}
@@ -71,12 +72,18 @@ func (d *Discoverer) scanHomepages(ctx context.Context, domains []string) ([]str
 			d.saveStrategy(ctx, domain, "failed", "https://www."+domain)
 			continue
 		}
-		st.ConsecutiveFail = 0
 		anchors, matched := classifyAnchors(body, usedURL)
-		counts[domain] = matched
-		// Keep the page text so the change detector can ask the model why a
-		// domain that used to yield links now yields none.
-		texts[domain] = stripHTML(body)
+		if tier == tierArchive {
+			// The live site still fails, and an old copy says nothing about
+			// today's link count.
+			st.ConsecutiveFail++
+		} else {
+			st.ConsecutiveFail = 0
+			counts[domain] = matched
+			// Keep the page text so the change detector can ask the model why a
+			// domain that used to yield links now yields none.
+			texts[domain] = stripHTML(body)
+		}
 		for _, a := range anchors {
 			out = append(out, a.URL)
 			known[canonical(a.URL)] = struct{}{}

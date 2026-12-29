@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"confnotifier/internal/conf"
@@ -31,7 +32,15 @@ const crtShQueryURL = "https://crt.sh/"
 // JavaScript search UI), so we query the bare TLD labels "ac.bd" / "edu.bd"
 // instead. crt.sh treats a bare label as a broad match and returns every cert
 // whose subject contains it — effectively a wildcard over the whole TLD.
-var defaultQueries = []string{"ac.bd", "edu.bd"}
+//
+// sust.edu and northsouth.edu are outside those TLDs and their homepages block
+// automated visitors, so the log is the best way to see their new subdomains.
+var defaultQueries = append([]string{"ac.bd", "edu.bd"}, blockedDomains...)
+
+var blockedDomains = []string{"sust.edu", "northsouth.edu"}
+
+// crtWorkers is how many queries run at once: crt.sh is slow and rate-limited.
+const crtWorkers = 2
 
 // Client fetches crt.sh results.
 type Client struct {
@@ -45,7 +54,7 @@ func NewClient(queries []string) *Client {
 		queries = defaultQueries
 	}
 	return &Client{
-		http:    &http.Client{Timeout: 60 * time.Second},
+		http:    &http.Client{Timeout: 90 * time.Second},
 		queries: queries,
 	}
 }
@@ -83,13 +92,25 @@ func (r crtRow) nameValues() []string {
 }
 
 // FetchCertificates returns all subject names from crt.sh for the watched
-// patterns, along with the errors of the queries that failed. crt.sh is rate-limited and slow, so we poll one query at a time.
+// patterns, along with the errors of the queries that failed.
 func (c *Client) FetchCertificates(ctx context.Context) ([]string, error) {
+	raws, fetchErrs := make([][]byte, len(c.queries)), make([]error, len(c.queries))
+	slots := make(chan struct{}, crtWorkers)
+	var wg sync.WaitGroup
+	for i, q := range c.queries {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			raws[i], fetchErrs[i] = c.fetchCrtSh(ctx, q)
+		})
+	}
+	wg.Wait()
+
 	seen := map[string]bool{}
 	var names []string
 	var errs []error
-	for _, q := range c.queries {
-		raw, err := c.fetchCrtSh(ctx, q)
+	for i, q := range c.queries {
+		raw, err := raws[i], fetchErrs[i]
 		if err != nil {
 			// crt.sh is flaky: one failed query must not cost the others.
 			errs = append(errs, fmt.Errorf("crt.sh query %q: %w", q, err))
@@ -118,7 +139,30 @@ func (c *Client) FetchCertificates(ctx context.Context) ([]string, error) {
 	return names, errors.Join(errs...)
 }
 
-func (c *Client) fetchCrtSh(ctx context.Context, query string) ([]byte, error) {
+// crtRetryWait is the pause before asking again after a server error; crt.sh
+// often recovers within a minute. The sweep runs beside the site scans, so
+// waiting costs the run nothing.
+var crtRetryWait = 20 * time.Second
+
+// crtAttempts is how often one query is tried.
+const crtAttempts = 3
+
+func (c *Client) fetchCrtSh(ctx context.Context, query string) (body []byte, err error) {
+	for attempt := 1; ; attempt++ {
+		body, err = c.askCrtSh(ctx, query)
+		var status httpStatusError
+		if !errors.As(err, &status) || status < 500 || attempt == crtAttempts {
+			return body, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(crtRetryWait):
+		}
+	}
+}
+
+func (c *Client) askCrtSh(ctx context.Context, query string) ([]byte, error) {
 	// crt.sh's JSON API rejects the '%' wildcard and treats "LIKE <label>" as
 	// an exact match (returning nothing for a bare label), so we pass the TLD
 	// label as-is. A bare label matches every cert whose subject contains it,
@@ -135,7 +179,7 @@ func (c *Client) fetchCrtSh(ctx context.Context, query string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("crt.sh HTTP %d (url=%s)", resp.StatusCode, u)
+		return nil, fmt.Errorf("crt.sh %w (url=%s)", httpStatusError(resp.StatusCode), u)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 20<<20))
 }
@@ -191,8 +235,10 @@ func Discover(ctx context.Context, p *store.Pool, client *Client, dryRun bool, n
 // event/acronym signal).
 func isConferenceDomain(name string, now time.Time) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
-	if !strings.HasSuffix(lower, ".ac.bd") && !strings.HasSuffix(lower, ".edu.bd") {
-		return false
+	for _, domain := range append([]string{"ac.bd", "edu.bd"}, blockedDomains...) {
+		if strings.HasSuffix(lower, "."+domain) {
+			return conf.IsConferenceHostname(lower, now)
+		}
 	}
-	return conf.IsConferenceHostname(lower, now)
+	return false
 }

@@ -26,6 +26,9 @@ func newMockCrtServer(responses map[string]string) *mockCrtServer {
 		m.mu.Lock()
 		m.queries = append(m.queries, q)
 		body := m.responses[q]
+		if body == "" {
+			body = "[]"
+		}
 		m.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, body)
@@ -151,6 +154,7 @@ func TestFetchCertificatesSingleNameValueShape(t *testing.T) {
 // TestFetchCertificatesHTTPError proves a non-200 degrades to an error and the
 // caller can decide what to do (the runner logs and continues).
 func TestFetchCertificatesHTTPError(t *testing.T) {
+	noCrtWait(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
@@ -215,4 +219,11 @@ func TestFetchCertificatesSplitsNewlinePackedNames(t *testing.T) {
 			t.Errorf("unexpected name %q", n)
 		}
 	}
+}
+
+// noCrtWait removes the pause between crt.sh attempts for one test.
+func noCrtWait(t *testing.T) {
+	old := crtRetryWait
+	crtRetryWait = 0
+	t.Cleanup(func() { crtRetryWait = old })
 }

@@ -1,4 +1,4 @@
--- dedup.sql — Remove duplicate conferences and stale seen_links
+-- cleanup/dedup.sql — Remove duplicate conferences and stale seen_links
 -- Run against Neon DB. Review output before committing.
 
 BEGIN;

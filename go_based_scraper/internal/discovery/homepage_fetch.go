@@ -18,6 +18,7 @@ import (
 const (
 	tierRequests = "requests"
 	tierBrowser  = "playwright"
+	tierArchive  = "archive"
 )
 
 // homepageBrowserBudget bounds the browser attempt for one homepage. A
@@ -30,6 +31,7 @@ const homepageBrowserBudget = 20 * time.Second
 type homepageLoader struct {
 	http       *HTTPFetcher
 	browser    *BrowserFetcher
+	archive    *ArchiveFetcher
 	strategies map[string]store.DomainStrategy
 	log        *log.Logger
 }
@@ -54,15 +56,25 @@ func (l *homepageLoader) Load(ctx context.Context, domain string) (body, usedURL
 	// Plain HTTP on every address first: often one of www/bare works and the
 	// other does not, which is far cheaper to learn without Chrome.
 	var render []string
+	var status httpStatusError
+	statusSeen := false
 	for _, u := range urls {
 		b, err := l.http.fetchBody(ctx, u)
 		if err == nil && usableHomepage(b) {
 			return b, u, tierRequests, nil
 		}
 		if err == nil {
-			err = errors.New("error status, or a JS/challenge page")
+			err = errors.New("JS/challenge page")
 		}
 		why = append(why, fmt.Errorf("%s: http: %w", u, err))
+		// An error status is the site's answer on all its addresses, so Chrome
+		// tries only one of those.
+		if errors.As(err, &status) {
+			if statusSeen {
+				continue
+			}
+			statusSeen = true
+		}
 		if u != tried && !hostUnreachable(err) {
 			render = append(render, u)
 		}
@@ -74,7 +86,18 @@ func (l *homepageLoader) Load(ctx context.Context, domain string) (body, usedURL
 		}
 		why = append(why, fmt.Errorf("%s: browser: %w", u, err))
 	}
-	return "", "", "", oneLine(why)
+	// The site is closed to us: read its public archive copy. The reason is
+	// still returned, so the caller knows the live site failed.
+	home := "https://www." + domain
+	copied, taken, err := l.archive.fetch(ctx, home, archiveHomepageAge)
+	if err == nil && usableHomepage(copied) {
+		l.log.Printf("homepage: %s does not answer us, using its archive copy from %s", domain, taken.Format(time.DateOnly))
+		return copied, home, tierArchive, oneLine(why)
+	}
+	if err == nil {
+		err = errors.New("archive: JS/challenge page")
+	}
+	return "", "", "", oneLine(append(why, err))
 }
 
 // hostUnreachable reports a failure below HTTP: no DNS record, or no connection
@@ -122,12 +145,12 @@ func usableHomepage(body string) bool {
 }
 
 // urlVariants lists homepage URLs to try, preferred first: some hosts only
-// answer on www, others only on the bare domain.
+// answer on www, others only on the bare domain, and a few have broken HTTPS.
 func urlVariants(domain, preferred string) []string {
 	d := strings.TrimSpace(domain)
 	d = strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://")
 	d = strings.TrimSuffix(d, "/")
-	candidates := []string{"https://www." + d, "https://" + d}
+	candidates := []string{"https://www." + d, "https://" + d, "http://www." + d}
 	if preferred != "" {
 		candidates = append([]string{preferred}, candidates...)
 	}

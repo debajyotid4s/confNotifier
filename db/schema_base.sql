@@ -5,7 +5,7 @@
 -- "current" means, not a migration runner. There are no versioned migration
 -- files: schema changes are applied by hand in the Neon SQL editor while the
 -- work is happening, and this file is updated in the same commit to match.
--- One-off data cleanups live in db/dedup.sql (manual ops script, never
+-- One-off data cleanups live in db/cleanup/dedup.sql (manual ops script, never
 -- auto-applied). All statements are IF NOT EXISTS and re-runnable.
 --
 -- Requires PostgreSQL 15+ (NULLS NOT DISTINCT index below).

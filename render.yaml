@@ -6,7 +6,7 @@
 #                           bookmark alerts + morning/evening digests are
 #                           enqueued by the API and delivered here)
 #
-# The Android app and the GitHub digest workflows expect the API at
+# The Android app expects the API at
 # https://confnotifier.onrender.com — keep the service name "confnotifier"
 # (or attach a custom domain) so those URLs keep working. If an older
 # service with the same name still exists in the dashboard, delete it first.

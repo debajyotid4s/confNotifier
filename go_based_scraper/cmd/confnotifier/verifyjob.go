@@ -51,6 +51,6 @@ func runDeadlineVerification(
 		}
 	}()
 
-	v := verify.New(p, ext, nf, client)
+	v := verify.New(p, ext.LiveOnly(), nf, client)
 	return v.Run(ctx)
 }

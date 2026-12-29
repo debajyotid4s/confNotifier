@@ -3,8 +3,9 @@
 // The plain HTTPExtractor does a single GET, which fails on the university
 // sites the scraper exists to cover: private/self-signed certs (kuet, mist,
 // bsmmu) and Cloudflare-protected pages. The TieredProbe escalates through
-// insecure-TLS HTTP tiers and finally headless Chrome, so extraction uses it
-// to reach the same pages discovery does.
+// insecure-TLS HTTP tiers and headless Chrome, so extraction uses it to reach
+// the same pages discovery does. A site that refuses us is read from its public
+// archive copy.
 //
 // Lives in pipeline (not extract) to avoid an import cycle: extract imports
 // pipeline for the Extractor interface, so the adapter must sit above extract.
@@ -35,7 +36,7 @@ func NewProbeExtractor(browser *discovery.BrowserFetcher, client *extract.Client
 		browser = discovery.NewBrowserFetcher("")
 	}
 	return &ProbeExtractor{
-		probe:  discovery.NewTieredProbe(discovery.NewHTTPFetcher(), browser, false),
+		probe:  discovery.NewTieredProbe(discovery.NewHTTPFetcher(), browser, false).WithArchive(discovery.NewArchiveFetcher()),
 		client: client,
 	}
 }
@@ -63,4 +64,10 @@ func (e *ProbeExtractor) ExtractConferences(ctx context.Context, pageText, sourc
 // before spending quota it cannot use.
 func (e *ProbeExtractor) DailyExhausted() bool {
 	return e.client != nil && e.client.DailyExhausted()
+}
+
+// LiveOnly returns an extractor that never reads archive copies. The deadline
+// recheck needs today's page: a copy from before an extension would undo it.
+func (e *ProbeExtractor) LiveOnly() *ProbeExtractor {
+	return &ProbeExtractor{probe: e.probe.WithoutArchive(), client: e.client}
 }

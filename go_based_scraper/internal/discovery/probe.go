@@ -3,7 +3,9 @@ package discovery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -19,9 +21,28 @@ const probeTimeout = 10 * time.Second
 // userAgent is a browser UA so bare requests look like a real visitor.
 const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
 
-// errPageNotFound means the server answered that the page does not exist, so a
-// browser would not find it either.
-var errPageNotFound = errors.New("page not found")
+// httpStatusError is an answer other than 200.
+type httpStatusError int
+
+func (e httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", int(e)) }
+
+// pageNotFound reports that the page does not exist, so a browser would not find
+// it either.
+func pageNotFound(err error) bool {
+	var status httpStatusError
+	return errors.As(err, &status) && (status == http.StatusNotFound || status == http.StatusGone)
+}
+
+// refused reports a site that is up but does not answer us: it blocks automated
+// visitors, or never replies to this network.
+func refused(err error) bool {
+	var status httpStatusError
+	if errors.As(err, &status) {
+		return status == http.StatusForbidden || status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
+	}
+	var timeout net.Error
+	return errors.As(err, &timeout) && timeout.Timeout()
+}
 
 // HTTPFetcher is the cheapest transport tier: a plain GET with a browser UA.
 // Python's curl tier is folded in here — a second GET with a slightly longer
@@ -85,11 +106,8 @@ func (t httpTier) get(ctx context.Context, url string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return "", errPageNotFound
-	}
 	if resp.StatusCode != http.StatusOK {
-		return "", nil
+		return "", httpStatusError(resp.StatusCode)
 	}
 	buf, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes))
 	body := strings.TrimSpace(string(buf))

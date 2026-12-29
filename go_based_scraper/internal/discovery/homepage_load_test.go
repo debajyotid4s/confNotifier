@@ -52,7 +52,7 @@ func TestLoadSaysWhyItFailed(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error for a site that did not load")
 	}
-	for _, want := range []string{"https://www.x.edu.bd: http", "no such host", "https://x.edu.bd: http: error status", "https://x.edu.bd: browser"} {
+	for _, want := range []string{"https://www.x.edu.bd: http", "no such host", "https://x.edu.bd: http: HTTP 403", "https://x.edu.bd: browser"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not say %q", err, want)
 		}
@@ -96,9 +96,12 @@ func TestFailedLinkWaitsForItsRetry(t *testing.T) {
 }
 
 func TestCrtShFailedQueryKeepsTheOther(t *testing.T) {
-	c := NewClient(nil)
+	noCrtWait(t)
+	acAsked := 0
+	c := NewClient([]string{"ac.bd", "edu.bd"})
 	c.http = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Query().Get("q") == "ac.bd" {
+			acAsked++
 			return reply(502, "")
 		}
 		return reply(200, `[{"common_name":"icx.edu.bd","name_value":"icx.edu.bd"}]`)
@@ -106,6 +109,9 @@ func TestCrtShFailedQueryKeepsTheOther(t *testing.T) {
 	names, err := c.FetchCertificates(context.Background())
 	if len(names) != 1 || names[0] != "icx.edu.bd" {
 		t.Errorf("names = %v, want the edu.bd result", names)
+	}
+	if acAsked != crtAttempts {
+		t.Errorf("asked %d times after a server error, want %d", acAsked, crtAttempts)
 	}
 	if err == nil || !strings.Contains(err.Error(), "502") {
 		t.Errorf("err = %v, want the 502 reported", err)

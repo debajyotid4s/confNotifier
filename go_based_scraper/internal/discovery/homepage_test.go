@@ -49,11 +49,11 @@ func TestClassifyAnchorsCountsMatches(t *testing.T) {
 // TestURLVariantsPrefersRemembered URL, then www, then bare host.
 func TestURLVariants(t *testing.T) {
 	got := urlVariants("kuet.ac.bd", "https://kuet.ac.bd/home")
-	want := []string{"https://kuet.ac.bd/home", "https://www.kuet.ac.bd", "https://kuet.ac.bd"}
+	want := []string{"https://kuet.ac.bd/home", "https://www.kuet.ac.bd", "https://kuet.ac.bd", "http://www.kuet.ac.bd"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("variants=%v want %v", got, want)
 	}
-	if dup := urlVariants("kuet.ac.bd", "https://www.kuet.ac.bd"); len(dup) != 2 {
+	if dup := urlVariants("kuet.ac.bd", "https://www.kuet.ac.bd"); len(dup) != 3 {
 		t.Fatalf("variants=%v want duplicates removed", dup)
 	}
 }

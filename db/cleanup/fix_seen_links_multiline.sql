@@ -1,4 +1,4 @@
--- fix_seen_links_multiline.sql — repair crt.sh SAN blobs stored as URLs
+-- cleanup/fix_seen_links_multiline.sql — repair crt.sh SAN blobs stored as URLs
 --
 -- crt.sh returns all SANs of a certificate in one newline-joined string.
 -- The Go client used to store that blob as a single seen_links.url, which
