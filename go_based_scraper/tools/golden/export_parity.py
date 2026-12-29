@@ -29,6 +29,7 @@ from scraper.dedup import url as du  # noqa: E402
 from scraper.patterns import classify_link, years_in  # noqa: E402
 from scraper.patterns import is_blocked_host, is_html_url, is_conference_hostname  # noqa: E402
 from scraper.schema import date_parsing as dp  # noqa: E402
+from scraper.schema.normalize import normalize_extraction  # noqa: E402
 
 OUT_DIR = os.path.join(REPO_ROOT, "go_based_scraper", "testdata", "golden")
 NOW = datetime.fromisoformat(corpus.NOW)
@@ -107,6 +108,20 @@ def export_coerce_date():
     return out
 
 
+def export_sanitize_dates():
+    """normalize_extraction: every date rule, applied to raw LLM output."""
+    fields = ("date_start", "date_end", "abstract_deadline", "full_paper_deadline")
+    out = []
+    for raw in corpus.SANITIZE_CASES:
+        result = normalize_extraction(raw, NOW.date())
+        out.append({
+            "in": raw,
+            "out": {f: result[f] for f in fields},
+            "notes": result["sanitize_notes"],
+        })
+    return out
+
+
 def main():
     exporters = [
         export_canonical_url,
@@ -117,6 +132,7 @@ def main():
         export_url_predicates,
         export_edition,
         export_coerce_date,
+        export_sanitize_dates,
     ]
     print(f"exporting golden files to {os.path.relpath(OUT_DIR, REPO_ROOT)}")
     for fn in exporters:

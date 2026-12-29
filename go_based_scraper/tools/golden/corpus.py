@@ -124,3 +124,49 @@ YEAR_TEXTS = [
     "the year two thousand",
     "20262027",
 ]
+
+def _sanitize_case(abstract=None, full_paper=None, start=None, end=None):
+    """Raw LLM-shaped extraction; each deadline is (date, context) or None."""
+    def deadline(value):
+        return None if value is None else {"date": value[0], "context": value[1]}
+    return {
+        "date_start": start,
+        "date_end": end,
+        "abstract_deadline": deadline(abstract),
+        "full_paper_deadline": deadline(full_paper),
+    }
+
+
+# Raw extractions for normalize_extraction (clock: NOW).
+SANITIZE_CASES = [
+    # Future deadlines survive: near, far and due today.
+    _sanitize_case(("2026-12-30", "Abstract Submission: December 30, 2026"),
+                   ("2027-02-12", "Full paper submission deadline"), "2027-05-01", "2027-05-03"),
+    _sanitize_case(("2026-12-22", None)),
+    _sanitize_case(("2027-11-30", None), None, "2028-01-10"),
+    # Past deadlines are kept here; validation judges them.
+    _sanitize_case(("2026-10-01", None), ("2026-11-01", None), "2027-01-10"),
+    # Extensions: the latest date in the evidence wins.
+    _sanitize_case(None, ("2027-01-10", "Full paper: January 10, 2027 January 31, 2027"), "2027-04-01"),
+    _sanitize_case(("2027-01-31", "10 January 2027, extended to 31 January 2027")),
+    _sanitize_case((None, "Abstract deadline: 15/01/2027")),
+    _sanitize_case(("2027-01-15", "January 15 extended to February 5, 2027")),
+    _sanitize_case(("2027-01-15", "Jan 15 or Feb 5, 2027; Dec 1, 2026")),
+    _sanitize_case(("2027-01-15", "January 15, 2027\u00a0\u2192\u00a0February\u00a05,\u00a02027")),
+    _sanitize_case(("2027-01-15", "Copyright 01/01/2099 and 2019-01-01")),
+    _sanitize_case(("2027-01-15", "2027-02-30 then 25/01/2027 then 01/28/2027")),
+    # An extension past the conference end is dropped.
+    _sanitize_case(("2027-01-15", "January 15, 2027; June 1, 2027"), None, "2027-03-01"),
+    # Implausible, placeholder and unparseable values.
+    _sanitize_case(("2024-01-15", None), ("2031-01-15", None), "2040-01-01"),
+    _sanitize_case(("2025-01-15", None), ("2030-12-31", None)),
+    _sanitize_case(("TBA", None), ("soon", None), "To be announced", "garbage"),
+    _sanitize_case((None, None), (None, None)),
+    _sanitize_case(("", ""), None, ""),
+    # Conference range and ordering.
+    _sanitize_case(None, ("2027-03-02", None), "2027-03-01", "2027-03-03"),
+    _sanitize_case(None, ("2027-03-04", None), "2027-03-01", "2027-03-03"),
+    _sanitize_case(None, ("2027-03-04", None), "2027-03-05", "2027-03-01"),
+    _sanitize_case(("2027-02-10", None), ("2027-01-10", None), "2027-05-01"),
+    _sanitize_case(("15 January 2027", None), None, "March 1, 2027", "2027-03-02T00:00:00Z"),
+]

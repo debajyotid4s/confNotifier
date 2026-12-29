@@ -16,12 +16,9 @@ func NormalizeExtraction(raw map[string]any, now time.Time) map[string]any {
 		fieldName := typ + "_deadline"
 		deadlineObj, ok := out[fieldName].(map[string]any)
 		if ok {
-			if d, ok := deadlineObj["date"].(string); ok {
-				out[fieldName] = d
-			}
-			if ctx, ok := deadlineObj["context"].(string); ok {
-				out[fieldName+"_context"] = ctx
-			}
+			// A null date must replace the object, not leave it in the field.
+			out[fieldName] = deadlineObj["date"]
+			out[fieldName+"_context"] = deadlineObj["context"]
 		} else {
 			out[fieldName+"_context"] = nil
 		}

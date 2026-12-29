@@ -18,6 +18,7 @@ func contextMismatchDetails(conf map[string]any) map[string]string {
 	return details
 }
 
+// allDeadlinesPast compares calendar days: a deadline due today is still open.
 func allDeadlinesPast(conf map[string]any, now time.Time) bool {
 	var deadlines []time.Time
 	for _, typ := range SubmissionTypes {
@@ -25,7 +26,11 @@ func allDeadlinesPast(conf map[string]any, now time.Time) bool {
 			deadlines = append(deadlines, d)
 		}
 	}
-	return len(deadlines) > 0 && allBefore(deadlines, now)
+	return len(deadlines) > 0 && allBefore(deadlines, startOfDay(now))
+}
+
+func startOfDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 func allBefore(ds []time.Time, cutoff time.Time) bool {
