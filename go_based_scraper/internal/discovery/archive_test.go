@@ -83,3 +83,19 @@ func TestConferenceDomainsOfBlockedSites(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeAsksClosedHostOnce(t *testing.T) {
+	for status, want := range map[int]int{403: 1, 404: 3} {
+		asked := map[string]bool{}
+		p := NewTieredProbe(fakeLoader(func(r *http.Request) (*http.Response, error) {
+			asked[r.URL.String()] = true
+			return reply(status, "")
+		}).http, nil, true)
+		for _, path := range []string{"/2028/", "/2027/", "/"} {
+			_, _ = p.verified(context.Background(), "https://icx.edu.bd"+path, 2027, 2026)
+		}
+		if len(asked) != want {
+			t.Errorf("HTTP %d: asked %d addresses, want %d", status, len(asked), want)
+		}
+	}
+}

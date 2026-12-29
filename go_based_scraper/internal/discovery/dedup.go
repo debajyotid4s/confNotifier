@@ -15,6 +15,7 @@ type Discovery struct {
 	visited    map[string]int // canonical URL -> latest edition year already covered
 	candidates []string
 	rows       [][2]string
+	live       []string // editions seen live this run, for the log
 }
 
 // NewDiscovery builds a Discovery deduped against already-seen URLs.
@@ -45,7 +46,10 @@ func NewDiscoveryVisited(visited map[string]int) *Discovery {
 // link + year: a visit for 2026 closes 2026 only, and 2027 opens once as new.
 func (d *Discovery) claimEdition(url string, year int) {
 	if d.isNewEdition(url, year) {
+		d.live = append(d.live, itoa(year)+" is new")
 		d.claim(editionKey(url, year))
+	} else {
+		d.live = append(d.live, itoa(year)+" already tracked")
 	}
 }
 

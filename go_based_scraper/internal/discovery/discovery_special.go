@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -74,7 +75,8 @@ const specialWorkers = 4
 
 // probeSpecial probes one source, updates its state and returns its claims.
 func (d *Discoverer) probeSpecial(ctx context.Context, s Source, state *SourceState, visited map[string]int) *Discovery {
-	forgetFutureYear(state, nowTime())
+	start := nowTime()
+	forgetFutureYear(state, start)
 	disc := NewDiscoveryVisited(visited)
 	probe := NewTieredProbe(NewHTTPFetcher(), d.browser, s.VerifyYear)
 	var confirmed bool
@@ -92,6 +94,11 @@ func (d *Discoverer) probeSpecial(ctx context.Context, s Source, state *SourceSt
 	} else {
 		state.ConsecutiveFail++
 	}
+	found := strings.Join(disc.live, ", ")
+	if found == "" {
+		found = "no edition confirmed"
+	}
+	d.log.Printf("special: %s: %s, %d link(s) claimed (%.0fs)", sourceKey(s), found, disc.Len(), nowTime().Sub(start).Seconds())
 	return disc
 }
 

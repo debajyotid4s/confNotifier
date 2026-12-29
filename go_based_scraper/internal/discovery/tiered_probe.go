@@ -26,6 +26,7 @@ type TieredProbe struct {
 	archive *ArchiveFetcher // optional, for extraction only
 	verify  bool
 	cache   map[string][]string
+	closed  map[string]bool // hosts that refused or never answered this run
 	// bodiesSeen counts fetched bodies; >0 distinguishes "unreachable" from
 	// "reachable but wrong edition".
 	bodiesSeen int
@@ -37,7 +38,7 @@ func NewTieredProbe(h *HTTPFetcher, browser *BrowserFetcher, verify bool) *Tiere
 	if h == nil {
 		h = NewHTTPFetcher()
 	}
-	return &TieredProbe{http: h, browser: browser, verify: verify, cache: map[string][]string{}}
+	return &TieredProbe{http: h, browser: browser, verify: verify, cache: map[string][]string{}, closed: map[string]bool{}}
 }
 
 // WithArchive lets extraction read the public archive copy of a page whose site
@@ -58,18 +59,27 @@ func (p *TieredProbe) fetchAll(ctx context.Context, url string) string {
 	if bodies, ok := p.cache[url]; ok && len(bodies) > 0 {
 		return bodies[0]
 	}
+	// A host that is closed to us is closed on every address: asking for each
+	// one costs a minute or more.
+	if p.closed[hostOf(url)] {
+		return ""
+	}
 	body, err := p.http.fetchBody(ctx, url)
 	if body != "" {
 		p.bodiesSeen++
 		p.cache[url] = []string{body}
 		return body
 	}
-	if p.browser != nil && !pageNotFound(err) {
+	unreachable := hostUnreachable(err)
+	if p.browser != nil && !pageNotFound(err) && !unreachable {
 		if body, err := p.browser.fetch(ctx, url); err == nil && body != "" {
 			p.bodiesSeen++
 			p.cache[url] = []string{body}
 			return body
 		}
+	}
+	if ctx.Err() == nil && (unreachable || refused(err)) {
+		p.closed[hostOf(url)] = true
 	}
 	// Remember the miss too: each year asks for the same address again.
 	p.cache[url] = []string{""}
