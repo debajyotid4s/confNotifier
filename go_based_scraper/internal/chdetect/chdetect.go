@@ -93,6 +93,7 @@ func triageOne(ctx context.Context, p *store.Pool, domain string, baseline int,
 		_ = MarkClassified(ctx, p, domain, Verdict{Verdict: "unknown", Reason: "classification failed"})
 		return
 	}
+	logger.Printf("change_detector: %s — verdict %s: %s", domain, verdict.Verdict, verdict.Reason)
 	if err := MarkClassified(ctx, p, domain, *verdict); err != nil {
 		logger.Printf("change_detector: mark classified %s: %v", domain, err)
 	}

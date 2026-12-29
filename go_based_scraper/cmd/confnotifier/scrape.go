@@ -28,14 +28,6 @@ func (n telegramNotifier) SendPlain(ctx context.Context, text string) (int, erro
 	return n.t.SendPlain(ctx, text)
 }
 
-// telegramSender adapts notify.HTTPTelegram to chdetect.Sender, so a
-// homepage-change alert goes to the same channel as conference notifications.
-type telegramSender struct{ t *notify.HTTPTelegram }
-
-func (s telegramSender) SendPlain(ctx context.Context, text string) (int, error) {
-	return s.t.SendPlain(ctx, text)
-}
-
 // leaseRefreshInterval is how often a running scrape refreshes its job lease.
 // It is well under jobLeaseTTL (15m) so a long scrape never ages out its lease,
 // yet frequent enough that a crashed instance's lease is reclaimed promptly.
@@ -133,7 +125,10 @@ func runScrape() error {
 	// model why. Shares the extraction client, so triage spend counts against
 	// the same daily budget as extraction (and MaxClassificationsPerRun caps
 	// how much of it one run can use).
-	disc.SetTriager(client, telegramSender{tg})
+	//
+	// No sender: these are maintenance notes, and the Telegram channel is for
+	// subscribers. Verdicts go to the run log and domain_stats only.
+	disc.SetTriager(client, nil)
 	runner := pipeline.NewRunner(p, client, disc, extractor, telegramNotifier{tg}, log.Default())
 	runner.SetDryRun(dryRun)
 	result := runner.Run(ctx)

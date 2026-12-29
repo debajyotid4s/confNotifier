@@ -21,7 +21,8 @@ const browserChallengeBudget = 45 * time.Second
 const browserChallengePause = 5 * time.Second
 
 // fetch navigates to url with the shared headless browser and returns the
-// rendered text. It returns an error naming the failing stage (never a silent
+// rendered HTML, like the HTTP tier: discovery needs the links and the title.
+// Callers that want prose strip it. It returns an error naming the failing stage (never a silent
 // empty body) so the caller can report why the browser tier did not help.
 func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) {
 	if !b.available() {
@@ -75,9 +76,8 @@ func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) 
 		}
 		// Challenge cleared AND we're past the challenge path → real page.
 		if !isCloudflareChallenge(body) && !strings.Contains(finalURL, "__cf_chl") {
-			text := sanitizeRendered(body)
-			if len(text) > 50 {
-				return text, nil
+			if len(sanitizeRendered(body)) > 50 {
+				return body, nil
 			}
 			// Body present but short: wait for full render, then retry once.
 			if _, werr := chromedp.Run(toCtx, chromedp.Steps(
@@ -86,7 +86,7 @@ func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) 
 			)); werr == nil {
 				body, _ = chromedp.Run[string](toCtx, chromedp.Evaluate[string](`document.documentElement.outerHTML`))
 				if len(sanitizeRendered(body)) > 50 {
-					return sanitizeRendered(body), nil
+					return body, nil
 				}
 			}
 		}

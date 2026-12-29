@@ -90,7 +90,7 @@ func (p *TieredProbe) FetchForExtraction(ctx context.Context, url string) (strin
 	}
 	rendered, err := p.browser.fetch(ctx, url)
 	if err == nil && rendered != "" {
-		return rendered, nil
+		return sanitizeRendered(rendered), nil
 	}
 	browserWhy := "empty body"
 	if err != nil {

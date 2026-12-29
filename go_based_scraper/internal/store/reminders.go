@@ -44,6 +44,8 @@ func LoadReminderRows(ctx context.Context, p *Pool) ([]ReminderRow, error) {
 	}
 	defer rows.Close()
 
+	// Deadlines are dates: compare with midnight so one due today still counts.
+	today := time.Now().UTC().Truncate(24 * time.Hour)
 	var out []ReminderRow
 	for rows.Next() {
 		var (
@@ -71,7 +73,7 @@ func LoadReminderRows(ctx context.Context, p *Pool) ([]ReminderRow, error) {
 				continue
 			}
 			// Only deadlines inside [today, today+window] are reminded.
-			if dl.Before(time.Now().UTC()) || dl.After(time.Now().UTC().AddDate(0, 0, ReminderWindowDays)) {
+			if dl.Before(today) || dl.After(today.AddDate(0, 0, ReminderWindowDays)) {
 				continue
 			}
 			prev, moved := coerceDeadline(prevs[i])

@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -36,8 +37,9 @@ func urgencyEmoji(daysLeft int) string {
 	}
 }
 
+// elapsedPct is how much of the reminder window has passed, 0-100.
 func elapsedPct(daysLeft int) int {
-	pct := 100 - (daysLeft/windowDays)*100
+	pct := int(math.RoundToEven(100 - float64(daysLeft)/windowDays*100))
 	if pct < 0 {
 		return 0
 	}
@@ -47,8 +49,14 @@ func elapsedPct(daysLeft int) int {
 	return pct
 }
 
+// daysBetween counts calendar days, so the time of day never shifts the result.
+func daysBetween(now, deadline time.Time) int {
+	today := now.UTC().Truncate(24 * time.Hour)
+	return int(deadline.UTC().Truncate(24*time.Hour).Sub(today) / (24 * time.Hour))
+}
+
 func progressBar(pct int) string {
-	filled := int(float64(pct)/100*barLen + 0.5)
+	filled := int(math.RoundToEven(float64(pct) / 100 * barLen))
 	if filled > barLen {
 		filled = barLen
 	}
@@ -78,7 +86,7 @@ func renderReminders(entries []reminderEntry, now time.Time) string {
 	var blocks, links []string
 	seen := map[string]bool{}
 	for _, e := range sorted {
-		daysLeft := int(e.deadline.Sub(now).Hours() / 24)
+		daysLeft := daysBetween(now, e.deadline)
 		short := escapeHTML(shortTitle(e.title, 0))
 		link := fmt.Sprintf(`<a href="%s">%s</a>`, escapeHTML(e.website), short)
 
