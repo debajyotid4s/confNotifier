@@ -38,12 +38,12 @@ jobs:
     timeout-minutes: 120
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # docker/build-push-action caches the image layers; Chromium and the go
       # module layer rebuild only when they actually change.
       - name: Build image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: go_based_scraper/Dockerfile.scraper
@@ -76,7 +76,7 @@ jobs:
           # the plain-HTTP tier rejects them and every page pays the ~10s
           # browser escalation. Public hostnames, not secrets; matching is
           # www-insensitive (see internal/discovery/fetch_policy.go).
-          INSECURE_TLS_HOSTS: "kuet.ac.bd,mist.ac.bd,bsmmu.edu.bd"
+          INSECURE_TLS_HOSTS: "kuet.ac.bd,mist.ac.bd"
         run: |
           # Scheduled runs pass no input (DRY empty) and run in PRODUCTION —
           # the Go scraper is validated (run 51532384146). Manual dispatches

@@ -128,7 +128,7 @@ go_based_scraper/verify
 
 # Local tooling state and captured run logs — never committed
 .serena/
-go_based_scraper/logs_*/
+logs_*/
 
 # Python implementation — kept locally for reference only; this repo is
 # Go-only (go_based_scraper/ is canonical). These paths are untracked on
