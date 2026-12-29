@@ -10,11 +10,11 @@ import (
 // summaryReasonOrder keeps the precheck summary stable and readable: the big
 // classes first, then anything else alphabetically.
 var summaryReasonOrder = []string{
-	"already_decided", "no_signal", "blocked_host", "junk_segment",
+	"already_visited", "no_signal", "blocked_host", "junk_segment",
 	"stale_year", "stale_wording", "non_html",
 }
 
-// formatReasonCounts renders a reason tally as "already_decided=431
+// formatReasonCounts renders a reason tally as "already_visited=431
 // no_signal=2140" without one log line per URL.
 func formatReasonCounts(counts map[string]int) string {
 	parts := make([]string, 0, len(counts))

@@ -3,6 +3,8 @@ package discovery
 import (
 	"sort"
 	"strings"
+
+	"confnotifier/internal/conf"
 )
 
 // Discovery accumulates candidates for one run and dedups them against
@@ -10,6 +12,7 @@ import (
 // batch. Mirrors scraper/sources/special/discovery.py.
 type Discovery struct {
 	seen       map[string]struct{}
+	visited    map[string]int // canonical URL -> latest edition year already covered
 	candidates []string
 	rows       [][2]string
 }
@@ -23,7 +26,51 @@ func NewDiscovery(seen []string) *Discovery {
 	return &Discovery{seen: m}
 }
 
-// isNew reports whether a URL (canonically) hasn't been claimed this run.
+// NewDiscoveryVisited builds a Discovery that knows which URLs earlier runs
+// already decided, and the latest edition year each visit covers.
+func NewDiscoveryVisited(visited map[string]int) *Discovery {
+	d := &Discovery{seen: make(map[string]struct{}, len(visited)), visited: make(map[string]int, len(visited))}
+	for u, year := range visited {
+		key := canonical(u)
+		d.seen[key] = struct{}{}
+		d.visited[key] = max(d.visited[key], year)
+	}
+	return d
+}
+
+// claimEdition records the page of one edition.
+//
+// An address naming its year (/2027/, icps2027.sust.edu) is its own key. One
+// that does not (qpain.org) serves every edition in turn, so it is claimed as
+// link + year: a visit for 2026 closes 2026 only, and 2027 opens once as new.
+func (d *Discovery) claimEdition(url string, year int) {
+	if d.isNewEdition(url, year) {
+		d.claim(editionKey(url, year))
+	}
+}
+
+// isNewEdition reports whether this edition of the page was never visited.
+func (d *Discovery) isNewEdition(url string, year int) bool {
+	key := editionKey(url, year)
+	// A visit recorded without a year covers the editions up to its own year,
+	// so nothing already tracked is opened again.
+	if visitedYear, ok := d.visited[canonical(url)]; ok && key != url && year <= visitedYear {
+		return false
+	}
+	return d.isNew(key)
+}
+
+// editionKey is the URL itself when its dedup key names the year, else link +
+// year. (The dedup key drops the query, so index.php?year=2027 needs the tag.)
+func editionKey(url string, year int) string {
+	if strings.Contains(canonical(url), itoa(year)) {
+		return url
+	}
+	return conf.RootYearTag(url, year)
+}
+
+// isNew reports whether a URL (canonically) was neither decided in an earlier
+// run nor claimed in this one.
 func (d *Discovery) isNew(url string) bool {
 	_, ok := d.seen[canonical(url)]
 	return !ok

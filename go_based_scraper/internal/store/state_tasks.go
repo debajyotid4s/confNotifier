@@ -16,6 +16,7 @@ type SourceState struct {
 	LastConfirmedYear *int
 	WorkingCandidate  string
 	ConsecutiveFail   int
+	UpdatedAt         time.Time
 }
 
 // LoadSourceState returns learned resolver state for a source.

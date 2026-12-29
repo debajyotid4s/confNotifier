@@ -44,7 +44,7 @@ func SaveDomainStrategy(ctx context.Context, p *Pool, domain, strategy, loadedUR
 // LoadSourceStates returns learned resolver state keyed by source name.
 func LoadSourceStates(ctx context.Context, p *Pool) ([]SourceState, error) {
 	rows, err := p.Query(ctx,
-		"SELECT name, last_confirmed_year, working_candidate, consecutive_failures FROM source_state")
+		"SELECT name, last_confirmed_year, COALESCE(working_candidate, ''), consecutive_failures, updated_at FROM source_state")
 	if err != nil {
 		return nil, fmt.Errorf("load source states: %w", err)
 	}
@@ -52,7 +52,7 @@ func LoadSourceStates(ctx context.Context, p *Pool) ([]SourceState, error) {
 	var out []SourceState
 	for rows.Next() {
 		var ss SourceState
-		if err := rows.Scan(&ss.Name, &ss.LastConfirmedYear, &ss.WorkingCandidate, &ss.ConsecutiveFail); err != nil {
+		if err := rows.Scan(&ss.Name, &ss.LastConfirmedYear, &ss.WorkingCandidate, &ss.ConsecutiveFail, &ss.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan source state: %w", err)
 		}
 		out = append(out, ss)

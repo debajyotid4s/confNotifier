@@ -2,6 +2,8 @@ package discovery
 
 import (
 	"context"
+	"sync"
+	"time"
 
 	"confnotifier/internal/store"
 )
@@ -12,57 +14,47 @@ func (d *Discoverer) runSpecial(ctx context.Context, sources []Source) ([]string
 	stateStore := NewStateStore(d.pool)
 	states := stateStore.LoadAll(ctx)
 	snap := snapshot(states)
+	visited, err := store.LoadVisitedYears(ctx, d.pool)
+	if err != nil {
+		// Without it every known link would look new, so skip this step.
+		d.log.Printf("discovery: special sources skipped, visited links unavailable: %v", err)
+		return nil, nil
+	}
 
 	var allCands []string
 	var allRows [][2]string
-	seen := map[string]struct{}{}
-
-	for _, s := range specialSources(sources) {
-		// Same cancellation rule as the homepage scan: stop between sources
-		// rather than spending the remaining budget on probes.
-		if err := ctx.Err(); err != nil {
-			d.log.Printf("discovery: special sources cancelled after %d source(s): %v",
-				len(allCands), err)
-			break
-		}
+	// The sources are unrelated sites, so a few are probed side by side. Each
+	// has its own state, probe and claims; results are merged in config order.
+	specials := specialSources(sources)
+	found := make([]*Discovery, len(specials))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, specialWorkers)
+	for i, s := range specials {
 		name := sourceKey(s)
 		state := states[name]
 		if state == nil {
 			state = &SourceState{Name: name}
+			states[name] = state
 		}
-		disc := NewDiscovery(nil)
-		probe := NewTieredProbe(NewHTTPFetcher(), d.browser, s.VerifyYear)
-		var confirmed bool
-		switch s.Type {
-		case "path_probe":
-			confirmed, _ = handlePathProbe(ctx, s, disc, state, probe)
-		case "subdomain_probe":
-			confirmed = handleSubdomainProbe(ctx, s, disc, state, probe)
-		default:
-			continue
-		}
-
-		// Seed likely-CFP subdomains for prioritised universities so future
-		// editions on those hostnames are probed before link-discovery sees
-		// them. Idempotent and applied every run.
-		if s.Type == "subdomain_probe" {
-			seedSubdomainPrefixes(&s)
-		}
-
-		if confirmed {
-			state.ConsecutiveFail = 0
-		} else {
-			state.ConsecutiveFail++
-		}
-
-		if disc.Len() > 0 {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			// Same cancellation rule as the homepage scan: start no source
+			// once the run's budget is spent.
+			if ctx.Err() == nil {
+				found[i] = d.probeSpecial(ctx, s, state, visited)
+			}
+		})
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		d.log.Printf("discovery: special sources cancelled: %v", err)
+	}
+	for _, disc := range found {
+		if disc != nil {
 			allCands = append(allCands, disc.candidates...)
 			allRows = append(allRows, disc.rows...)
-			for _, c := range disc.candidates {
-				seen[canonical(c)] = struct{}{}
-			}
 		}
-		states[name] = state
 	}
 
 	changed := changedStates(states, snap)
@@ -74,6 +66,42 @@ func (d *Discoverer) runSpecial(ctx context.Context, sources []Source) ([]string
 		d.log.Printf("discovery: skipping persist of %d source state row(s) [dry-run]", len(changed))
 	}
 	return allCands, allRows
+}
+
+// specialWorkers is how many special sources are probed at once. They share one
+// Chrome, so this also bounds its open tabs.
+const specialWorkers = 4
+
+// probeSpecial probes one source, updates its state and returns its claims.
+func (d *Discoverer) probeSpecial(ctx context.Context, s Source, state *SourceState, visited map[string]int) *Discovery {
+	forgetFutureYear(state, nowTime())
+	disc := NewDiscoveryVisited(visited)
+	probe := NewTieredProbe(NewHTTPFetcher(), d.browser, s.VerifyYear)
+	var confirmed bool
+	if s.Type == "path_probe" {
+		confirmed, _ = handlePathProbe(ctx, s, disc, state, probe)
+	} else {
+		confirmed = handleSubdomainProbe(ctx, s, disc, state, probe)
+		// Seed likely-CFP subdomains for prioritised universities so future
+		// editions on those hostnames are probed before link-discovery sees
+		// them. Idempotent and applied every run.
+		seedSubdomainPrefixes(&s)
+	}
+	if confirmed {
+		state.ConsecutiveFail = 0
+	} else {
+		state.ConsecutiveFail++
+	}
+	return disc
+}
+
+// forgetFutureYear clears a confirmed year that lies ahead of now. A future
+// edition must be seen again each run; the handler records it back if the site
+// really shows it. This also undoes years recorded without a check.
+func forgetFutureYear(state *SourceState, now time.Time) {
+	if state.LastConfirmedYear != nil && *state.LastConfirmedYear > now.Year() {
+		state.LastConfirmedYear = nil
+	}
 }
 
 // specialSources filters to non-regular special sources.

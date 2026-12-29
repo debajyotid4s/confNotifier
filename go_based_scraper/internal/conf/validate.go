@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// ReasonDeadlinesPast is the verdict for a page whose deadlines have all passed.
+const ReasonDeadlinesPast = "all extracted deadlines are in the past"
+
 // ValidateExtraction runs every check against one extraction and returns a verdict.
 func ValidateExtraction(conf map[string]any, storedDeadlines map[string]any, now time.Time) Verdict {
 	mismatches := contextMismatchDetails(conf)
@@ -21,7 +24,7 @@ func ValidateExtraction(conf map[string]any, storedDeadlines map[string]any, now
 			mapKeys(mismatches), true)
 	}
 	if allDeadlinesPast(conf, now) {
-		return Reject("all extracted deadlines are in the past", nil, true)
+		return Reject(ReasonDeadlinesPast, nil, true)
 	}
 	if storedDeadlines != nil {
 		newVals := make(map[string]time.Time)

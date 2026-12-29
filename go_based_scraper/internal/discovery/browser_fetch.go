@@ -52,7 +52,11 @@ func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) 
 
 	// Inject the stealth script into every new document before navigation.
 	if _, err := chromedp.Run(toCtx, injectStealth(toCtx)); err != nil {
-		b.reset()
+		// Running out of time is this page's problem. Other pages share this
+		// Chrome, so restart it only when the browser itself failed.
+		if toCtx.Err() == nil {
+			b.reset()
+		}
 		return "", fmt.Errorf("browser stealth: %w", err)
 	}
 
@@ -126,7 +130,14 @@ const humanScrollJS = `
 `
 
 // cfChallengeSigs marks a Cloudflare "confirm you are human" challenge shell.
-var cfChallengeSigs = []string{"challenge-form", "cf-challenge", "Just a moment", "__cf_chl", "__cfawvt", "cdn-cgi/challenge"}
+var cfChallengeSigs = []string{"challenge-form", "cf-challenge", "Just a moment", "__cf_chl", "__cfawvt"}
+
+// cfScriptPath is on challenge pages, but Cloudflare also adds it to ordinary
+// ones. Only a page with less text than challengeMaxText is then a challenge.
+const (
+	cfScriptPath     = "cdn-cgi/challenge"
+	challengeMaxText = 1000
+)
 
 // isCloudflareChallenge reports whether html is a Cloudflare JS challenge shell.
 func isCloudflareChallenge(html string) bool {
@@ -135,7 +146,7 @@ func isCloudflareChallenge(html string) bool {
 			return true
 		}
 	}
-	return false
+	return strings.Contains(html, cfScriptPath) && len(strings.TrimSpace(stripHTML(html))) < challengeMaxText
 }
 
 // sanitizeRendered strips tags/scripts from a browser-rendered body and trims.

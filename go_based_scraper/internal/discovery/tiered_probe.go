@@ -2,10 +2,14 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 )
+
+// errYearNotShown means no transport produced a page showing the wanted year.
+var errYearNotShown = errors.New("no page shows the wanted year")
 
 var titleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
@@ -41,18 +45,21 @@ func (p *TieredProbe) fetchAll(ctx context.Context, url string) string {
 	if bodies, ok := p.cache[url]; ok && len(bodies) > 0 {
 		return bodies[0]
 	}
-	if body, _ := p.http.fetchBody(ctx, url); body != "" {
+	body, err := p.http.fetchBody(ctx, url)
+	if body != "" {
 		p.bodiesSeen++
 		p.cache[url] = []string{body}
 		return body
 	}
-	if p.browser != nil {
+	if p.browser != nil && !errors.Is(err, errPageNotFound) {
 		if body, err := p.browser.fetch(ctx, url); err == nil && body != "" {
 			p.bodiesSeen++
 			p.cache[url] = []string{body}
 			return body
 		}
 	}
+	// Remember the miss too: each year asks for the same address again.
+	p.cache[url] = []string{""}
 	return ""
 }
 
@@ -99,23 +106,39 @@ func (p *TieredProbe) FetchForExtraction(ctx context.Context, url string) (strin
 	return "", fmt.Errorf("http tier: %s; browser tier: %s", httpWhy, browserWhy)
 }
 
-// verified returns the first body verifying as year, escalating tiers.
+// verified returns the first body that shows year. It errors when none does, so
+// a missing page or an older edition never counts as confirmed.
 func (p *TieredProbe) verified(ctx context.Context, url string, year, prev int) (string, error) {
-	bodies := p.cache[url]
-	for _, b := range bodies {
-		if !p.verify || verifyYearIsCurrent(b, year, prev) {
-			return b, nil
+	if p.fetchAll(ctx, url) == "" {
+		return "", errYearNotShown
+	}
+	shows := func(body string) bool {
+		return body != "" && (!p.verify || verifyYearIsCurrent(body, year, prev) && !titledForOtherYear(body, year))
+	}
+	for _, body := range p.cache[url] {
+		if shows(body) {
+			return body, nil
 		}
 	}
-	body := p.fetchAll(ctx, url)
-	if body != "" {
-		p.bodiesSeen++
-		if p.verify && !verifyYearIsCurrent(body, year, prev) {
-			return "", nil
+	// A body that is only a JS or challenge shell says nothing about the year,
+	// so render the page once before giving up on it.
+	if b := p.cache[url]; len(b) == 1 && p.browser != nil && LooksLikeShell(b[0]) {
+		rendered, _ := p.browser.fetch(ctx, url)
+		p.cache[url] = append(b, rendered)
+		if shows(rendered) {
+			return rendered, nil
 		}
-		return body, nil
 	}
-	return "", nil
+	return "", errYearNotShown
+}
+
+var yearRe = regexp.MustCompile(`20\d\d`)
+
+// titledForOtherYear reports whether the title names only other editions. A
+// "QPAIN 2026" homepage that merely links to /2027/ is still the 2026 page.
+func titledForOtherYear(content string, year int) bool {
+	m := titleRe.FindStringSubmatch(content)
+	return m != nil && yearRe.MatchString(m[1]) && !strings.Contains(m[1], itoa(year))
 }
 
 // verifyYearIsCurrent is stronger than a bare substring check.

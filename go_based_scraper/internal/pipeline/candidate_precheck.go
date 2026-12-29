@@ -19,16 +19,12 @@ func (cp *CandidateProcessor) reject(reason string) {
 func (cp *CandidateProcessor) FilteredCounts() map[string]int { return cp.filtered }
 
 // precheck rejects a candidate before any fetch or LLM call is spent:
-// already-decided, already-saved, or junk. It returns the outcome and true
-// when the candidate must be skipped.
+// already-saved or junk (Process has already dropped visited links). It returns
+// the outcome and true when the candidate must be skipped.
 //
 // Rejecting on signal rather than one log line per junk URL matters: a large
 // run filters thousands of candidates and those lines drowned the output.
 func (cp *CandidateProcessor) precheck(url string) (Outcome, bool) {
-	if cp.terminal[url] {
-		cp.reject("already_decided")
-		return AlreadyDecided, true
-	}
 	if cp.index.FindByUrl(url) != 0 {
 		cp.logger.Printf("Duplicate (URL already saved), skipping: %s", url)
 		return DuplicateURL, true

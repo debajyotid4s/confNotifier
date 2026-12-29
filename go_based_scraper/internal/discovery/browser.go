@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 
@@ -84,12 +85,19 @@ func (b *BrowserFetcher) available() bool {
 func (b *BrowserFetcher) session() (context.Context, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.root != nil {
+	if b.root != nil && b.root.Err() == nil {
 		return b.root, nil
 	}
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), browserOptions()...)
 	root, cancelRoot := chromedp.NewContext(allocCtx)
-	b.root, b.stop = root, func() { cancelRoot(); cancelAlloc() }
+	stop := func() { cancelRoot(); cancelAlloc() }
+	// Start Chrome now. Tabs only share a browser that is already running; a tab
+	// opened from an idle context starts a Chrome of its own.
+	if _, err := chromedp.Run(root, chromedp.Steps()); err != nil {
+		stop()
+		return nil, fmt.Errorf("browser start: %w", err)
+	}
+	b.root, b.stop = root, stop
 	b.starts++
 	return root, nil
 }

@@ -63,7 +63,7 @@ func NewCandidateProcessor(st Store, index *store.ConferenceIndex, terminal []st
 	retryable []string, client *extract.Client, ext Extractor, stats *RunStats, nf Notifier, logger *log.Logger) *CandidateProcessor {
 	term := make(map[string]bool, len(terminal))
 	for _, u := range terminal {
-		term[u] = true
+		term[conf.CanonicalURL(u)] = true
 	}
 	var retry map[string]bool
 	if retryable != nil {
@@ -80,6 +80,13 @@ func NewCandidateProcessor(st Store, index *store.ConferenceIndex, terminal []st
 		extract: ext, stats: stats, notifier: nf, logger: logger,
 		filtered: map[string]int{},
 	}
+}
+
+// AlreadyVisited reports whether an earlier run decided this link, conference or
+// not. Such a link is never opened as new again, however it is spelled (http or
+// https, www., trailing slash, tracking parameters).
+func (cp *CandidateProcessor) AlreadyVisited(raw string) bool {
+	return cp.terminal[conf.CanonicalURL(raw)]
 }
 
 func (cp *CandidateProcessor) now() time.Time {
@@ -103,9 +110,14 @@ func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, 
 			}
 		}
 	}
-	// A legacy root_year:{year}:{url} candidate resolves to its real URL and
-	// skips both the precheck and the dedup index, exactly as Python does: the
-	// year tag is the caller's assertion that this edition is new.
+	if cp.AlreadyVisited(raw) {
+		cp.reject("already_visited")
+		return raw, AlreadyDecided
+	}
+	// A root_year:{year}:{url} candidate is one edition of an address reused
+	// every year. It resolves to its real URL and skips the precheck and the
+	// website dedup, as in Python: an older edition saved under the same
+	// website must not hide the new one.
 	url, rootYear := conf.ParseRootYearTag(raw)
 	if rootYear == 0 {
 		if outcome, rejected := cp.precheck(url); rejected {
@@ -155,14 +167,19 @@ func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, 
 		asString(result["title"]), asString(result["date_start"]), reported,
 		deadlineValues(conf.ExtractedDeadlines(result)),
 	)
-	if id := cp.index.FindByUrl(reported); id != 0 {
+	if id := cp.index.FindByUrl(reported); id != 0 && rootYear == 0 {
 		cp.logger.Printf("Duplicate conference (website already saved): %s", url)
 		return url, DuplicateURL
 	}
 	// Stored deadlines for validation.
 	stored := cp.storedDeadlines(ctx, reported)
 	verdict := conf.ValidateExtraction(result, stored, cp.now())
-	if !verdict.Ok {
+	// A conference found after its deadline but before it starts is saved without
+	// an announcement: extensions are common, and only a saved conference gets
+	// the recheck. (MediCon 2027 was found six days late and lost for good.)
+	foundLate := verdict.Reason == conf.ReasonDeadlinesPast &&
+		conf.CoerceDate(result["date_start"]).After(cp.now())
+	if !verdict.Ok && !foundLate {
 		if verdict.Permanent {
 			cp.logger.Printf("%s at %s — not retrying", verdict.Reason, url)
 			return url, InvalidPermanent

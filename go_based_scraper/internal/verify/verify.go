@@ -7,8 +7,10 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
+	"confnotifier/internal/conf"
 	"confnotifier/internal/extract"
 	"confnotifier/internal/store"
 )
@@ -34,11 +36,15 @@ type Verifier struct {
 	notifier Notifier
 	client   *extract.Client
 	nowf     func() time.Time
+	moved    func(ctx context.Context, name string) ([]string, error)
 }
 
 // New builds a Verifier.
 func New(p *store.Pool, ext Extractor, nf Notifier, client *extract.Client) *Verifier {
-	return &Verifier{pool: p, extract: ext, notifier: nf, client: client, nowf: time.Now}
+	return &Verifier{pool: p, extract: ext, notifier: nf, client: client, nowf: time.Now,
+		moved: func(ctx context.Context, name string) ([]string, error) {
+			return store.LoadURLsByHostName(ctx, p, name)
+		}}
 }
 
 // Run re-extracts deadlines for upcoming conferences and applies validated
@@ -74,7 +80,12 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 			"deadline changes may be missed, will retry next run\n", row.Title, row.RawSource, row.Website)
 		return 0, nil
 	}
-	if usedURL != row.Website {
+	if moved := usedURL != row.Website && usedURL != row.RawSource; moved {
+		fmt.Printf("deadline_verification: %s moved from %s to %s\n", row.Title, row.Website, usedURL)
+		if err := store.MoveConferenceWebsite(ctx, v.pool, row.ID, usedURL); err != nil {
+			fmt.Printf("deadline_verification: %v\n", err)
+		}
+	} else if usedURL != row.Website {
 		fmt.Printf("deadline_verification: re-extracted %s via %s\n", row.Title, usedURL)
 	}
 	if lost, had := deadlinesLost(stored, result); lost {
@@ -126,7 +137,59 @@ func (v *Verifier) reExtract(ctx context.Context, row store.VerificationRow, sto
 		}
 		fmt.Printf("deadline_verification: inconclusive re-extraction at %s\n", url)
 	}
+	// Both known addresses are dead: the site may have moved to another host
+	// under the same name (icfmucc.netlify.app -> icfmucc.iiuc.ac.bd).
+	for _, url := range v.movedURLs(ctx, row) {
+		text, err := v.extract.Extract(ctx, url)
+		if err != nil {
+			continue
+		}
+		result, err := v.extract.ExtractConferences(ctx, text, url, stored, v.now(), v.client)
+		if err == nil && isConference(result) && sameEdition(row, result) {
+			return result, url, nil
+		}
+	}
 	return nil, "", firstErr
+}
+
+// movedURLs lists links seen on other hosts whose first label is this
+// conference's name.
+func (v *Verifier) movedURLs(ctx context.Context, row store.VerificationRow) []string {
+	name := siteName(row)
+	if name == "" || v.moved == nil {
+		return nil
+	}
+	urls, err := v.moved(ctx, name)
+	if err != nil {
+		fmt.Printf("deadline_verification: %v\n", err)
+	}
+	out := urls[:0]
+	for _, u := range urls {
+		if conf.CanonicalURL(u) != conf.CanonicalURL(row.Website) && conf.CanonicalURL(u) != conf.CanonicalURL(row.RawSource) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// siteName is the first label of the website's host when the title names it
+// too, so generic hosts (conference.x.edu, cse.x.edu) never match.
+func siteName(row store.VerificationRow) string {
+	u, err := url.Parse(row.Website)
+	if err != nil {
+		return ""
+	}
+	name, _, _ := strings.Cut(strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."), ".")
+	if len(name) < 4 || name == "conference" || !strings.Contains(strings.ToLower(row.Title), name) {
+		return ""
+	}
+	return name
+}
+
+// sameEdition reports whether the page is about the stored edition's year.
+func sameEdition(row store.VerificationRow, result extract.ExtractResult) bool {
+	start := conf.CoerceDate(result["date_start"])
+	return row.DateStart != nil && !start.IsZero() && start.Year() == conf.CoerceDate(*row.DateStart).Year()
 }
 
 // candidateURLs returns the usable http(s) URLs in priority order, without

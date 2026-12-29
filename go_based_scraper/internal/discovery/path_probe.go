@@ -30,21 +30,22 @@ func handlePathProbe(ctx context.Context, s Source, d *Discovery, state *SourceS
 	}
 	interval := cadenceStep(s)
 	ordered := orderCandidates(s.Candidates, state.WorkingCandidate)
-	primary := ""
-	if len(ordered) > 0 {
-		primary = ordered[0]
+	if len(ordered) == 0 {
+		ordered = []string{""} // no patterns declared: the base page is the edition
 	}
+	primary := ordered[0]
 
+	// Only what this run saw counts. Trusting the stored year here would stop
+	// the search for an edition that was recorded too early.
+	confirmedYears := map[int]bool{}
 	confirm := func(year int, pattern, url string) {
+		confirmed = true
+		confirmedYears[year] = true
 		if state.LastConfirmedYear == nil || year >= *state.LastConfirmedYear {
 			state.LastConfirmedYear = &year
-			if state.WorkingCandidate == "" {
-				state.WorkingCandidate = pattern
-			}
+			state.WorkingCandidate = pattern
 		}
-		if d.isNew(url) {
-			d.claim(url)
-		}
+		d.claimEdition(url, year)
 	}
 
 	// Tier 1 — learned (or first) pattern across all years, newest first.
@@ -52,7 +53,6 @@ func handlePathProbe(ctx context.Context, s Source, d *Discovery, state *SourceS
 	for _, year := range years {
 		url := expandPath(base, primary, year)
 		if _, err := probe.verified(ctx, url, year, year-interval); err == nil {
-			confirmed = true
 			confirm(year, primary, url)
 			primaryHitNewest = (year == years[0])
 			break
@@ -66,20 +66,17 @@ func handlePathProbe(ctx context.Context, s Source, d *Discovery, state *SourceS
 			substantive = append(substantive, p)
 		}
 	}
-	confirmedYears := confirmedYearSet(state, years)
 	for _, year := range years {
 		if confirmedYears[year] {
 			continue
 		}
 		for _, pattern := range substantive {
 			url := expandPath(base, pattern, year)
-			if !d.isNew(url) {
+			if !d.isNewEdition(url, year) {
 				continue
 			}
 			if _, err := probe.verified(ctx, url, year, year-interval); err == nil {
-				confirmed = true
 				confirm(year, pattern, url)
-				confirmedYears[year] = true
 				break
 			}
 		}
@@ -105,13 +102,12 @@ func handlePathProbe(ctx context.Context, s Source, d *Discovery, state *SourceS
 	}
 
 	// Tier 2b — bare base fallback, runs last so it can never shadow discovery.
-	if hasEmptyPattern(ordered) {
+	if hasEmptyPattern(ordered) && !confirmedYears[years[0]] {
 		for _, year := range years {
 			if confirmedYears[year] {
 				continue
 			}
 			if _, err := probe.verified(ctx, base, year, year-interval); err == nil {
-				confirmed = true
 				confirm(year, "", base)
 				break
 			}
@@ -122,20 +118,6 @@ func handlePathProbe(ctx context.Context, s Source, d *Discovery, state *SourceS
 		drift = true
 	}
 	return confirmed, drift
-}
-
-// confirmedYearSet returns the set of years already confirmed for a source.
-func confirmedYearSet(state *SourceState, years []int) map[int]bool {
-	out := map[int]bool{}
-	if state.LastConfirmedYear != nil {
-		// Everything up to and including the confirmed year counts as known.
-		for _, y := range years {
-			if y <= *state.LastConfirmedYear {
-				out[y] = true
-			}
-		}
-	}
-	return out
 }
 
 func hasEmptyPattern(candidates []string) bool {
@@ -169,7 +151,8 @@ func discoverYearLinks(ctx context.Context, probe *TieredProbe, base string, yea
 			break
 		}
 		seen++
-		if b, err := probe.raw(ctx, href); err == nil && b != "" &&
+		// Links get the cheap transport only, which bounds the cost (as Python).
+		if b, err := probe.http.fetchBody(ctx, href); err == nil && b != "" &&
 			verifyYearIsCurrent(b, year, prev) {
 			d.claim(href)
 			return href

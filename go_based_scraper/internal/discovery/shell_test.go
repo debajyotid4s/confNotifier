@@ -19,4 +19,12 @@ func TestLooksLikeShell(t *testing.T) {
 	if LooksLikeShell(long) {
 		t.Error("real page must not be a shell")
 	}
+	// Cloudflare adds its script to ordinary pages too (icece.org.bd).
+	script := `<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>`
+	if LooksLikeShell(long + strings.Repeat("<p>Important dates and venue.</p>", 40) + script) {
+		t.Error("an ordinary page with the Cloudflare script must not be a shell")
+	}
+	if !LooksLikeShell("<p>" + strings.Repeat("Checking your browser. ", 10) + "</p>" + script) {
+		t.Error("a short page with the Cloudflare script must be a shell")
+	}
 }

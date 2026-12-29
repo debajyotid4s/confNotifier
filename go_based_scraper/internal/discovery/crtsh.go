@@ -10,6 +10,7 @@ package discovery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -82,19 +83,22 @@ func (r crtRow) nameValues() []string {
 }
 
 // FetchCertificates returns all subject names from crt.sh for the watched
-// patterns. crt.sh is rate-limited and slow, so we poll one query at a time.
+// patterns, along with the errors of the queries that failed. crt.sh is rate-limited and slow, so we poll one query at a time.
 func (c *Client) FetchCertificates(ctx context.Context) ([]string, error) {
 	seen := map[string]bool{}
 	var names []string
+	var errs []error
 	for _, q := range c.queries {
 		raw, err := c.fetchCrtSh(ctx, q)
 		if err != nil {
-			// crt.sh is flaky; log and continue rather than failing the run.
-			return names, fmt.Errorf("crt.sh query %q: %w", q, err)
+			// crt.sh is flaky: one failed query must not cost the others.
+			errs = append(errs, fmt.Errorf("crt.sh query %q: %w", q, err))
+			continue
 		}
 		var rows []crtRow
 		if err := json.Unmarshal(raw, &rows); err != nil {
-			return names, fmt.Errorf("parse crt.sh %q: %w", q, err)
+			errs = append(errs, fmt.Errorf("parse crt.sh %q: %w", q, err))
+			continue
 		}
 		for _, row := range rows {
 			for _, name := range row.nameValues() {
@@ -111,7 +115,7 @@ func (c *Client) FetchCertificates(ctx context.Context) ([]string, error) {
 			}
 		}
 	}
-	return names, nil
+	return names, errors.Join(errs...)
 }
 
 func (c *Client) fetchCrtSh(ctx context.Context, query string) ([]byte, error) {
@@ -159,10 +163,7 @@ func normalizeCertName(name string) string {
 // servers, portals and school homepages, and extracting those wastes the
 // entire LLM budget.
 func Discover(ctx context.Context, p *store.Pool, client *Client, dryRun bool, now time.Time) (int, error) {
-	names, err := client.FetchCertificates(ctx)
-	if err != nil {
-		return 0, err
-	}
+	names, fetchErr := client.FetchCertificates(ctx)
 	var candidates []string
 	for _, name := range names {
 		if isConferenceDomain(name, now) {
@@ -170,18 +171,18 @@ func Discover(ctx context.Context, p *store.Pool, client *Client, dryRun bool, n
 		}
 	}
 	if len(candidates) == 0 {
-		return 0, nil
+		return 0, fetchErr
 	}
-	if !dryRun {
-		rows := make([]store.SeenLink, 0, len(candidates))
-		for _, c := range candidates {
-			rows = append(rows, store.SeenLink{URL: c, Source: "crt.sh", Status: "pending"})
-		}
-		if _, err := store.SaveSeenLinksBulk(ctx, p, rows); err != nil {
-			return 0, fmt.Errorf("queue crt.sh candidates: %w", err)
-		}
+	if dryRun {
+		n, err := store.CountUnseen(ctx, p, candidates)
+		return n, errors.Join(fetchErr, err)
 	}
-	return len(candidates), nil
+	rows := make([]store.SeenLink, 0, len(candidates))
+	for _, c := range candidates {
+		rows = append(rows, store.SeenLink{URL: c, Source: "crt.sh"})
+	}
+	n, err := store.QueueNewLinks(ctx, p, rows)
+	return n, errors.Join(fetchErr, err)
 }
 
 // isConferenceDomain filters cert names to those likely to host a conference.

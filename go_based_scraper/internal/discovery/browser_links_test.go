@@ -39,7 +39,7 @@ func TestBrowserHomepageKeepsLinks(t *testing.T) {
 			"uni.example": {Strategy: tierBrowser, LoadedURL: srv.URL},
 		},
 	}
-	body, usedURL, tier := loader.Load(context.Background(), "uni.example")
+	body, usedURL, tier, _ := loader.Load(context.Background(), "uni.example")
 	if tier != tierBrowser {
 		t.Fatalf("tier = %q, want the remembered browser tier", tier)
 	}

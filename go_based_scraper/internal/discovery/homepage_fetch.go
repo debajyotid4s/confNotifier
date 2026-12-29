@@ -3,7 +3,10 @@ package discovery
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
+	"net"
 	"strings"
 	"time"
 
@@ -31,41 +34,85 @@ type homepageLoader struct {
 	log        *log.Logger
 }
 
-// Load returns a usable body, the URL that produced it, and the tier. An empty
-// body means no transport could load the page.
-func (l *homepageLoader) Load(ctx context.Context, domain string) (body, usedURL, tier string) {
+// Load returns a usable body, the URL that produced it, and the tier. When no
+// transport could load the page the error says why, per URL.
+func (l *homepageLoader) Load(ctx context.Context, domain string) (body, usedURL, tier string, err error) {
 	cached := l.strategies[domain]
-	for i, u := range urlVariants(domain, cached.LoadedURL) {
-		// A domain that only ever answered to the browser should not spend a
-		// request on the transport already known to fail there.
-		if i == 0 && cached.Strategy == tierBrowser {
-			if b, ok := l.browserBody(ctx, u); ok {
-				return b, u, tierBrowser
-			}
+	urls := urlVariants(domain, cached.LoadedURL)
+	var why []error
+	// A domain that only ever answered to the browser should not spend a
+	// request on the transport already known to fail there.
+	tried := ""
+	if cached.Strategy == tierBrowser {
+		tried = urls[0]
+		b, err := l.browserBody(ctx, tried)
+		if err == nil {
+			return b, tried, tierBrowser, nil
 		}
-		if b, err := l.http.fetchBody(ctx, u); err == nil && usableHomepage(b) {
-			return b, u, tierRequests
+		why = append(why, fmt.Errorf("%s: browser: %w", tried, err))
+	}
+	// Plain HTTP on every address first: often one of www/bare works and the
+	// other does not, which is far cheaper to learn without Chrome.
+	var render []string
+	for _, u := range urls {
+		b, err := l.http.fetchBody(ctx, u)
+		if err == nil && usableHomepage(b) {
+			return b, u, tierRequests, nil
 		}
-		if b, ok := l.browserBody(ctx, u); ok {
-			return b, u, tierBrowser
+		if err == nil {
+			err = errors.New("error status, or a JS/challenge page")
+		}
+		why = append(why, fmt.Errorf("%s: http: %w", u, err))
+		if u != tried && !hostUnreachable(err) {
+			render = append(render, u)
 		}
 	}
-	return "", "", ""
+	for _, u := range render {
+		b, err := l.browserBody(ctx, u)
+		if err == nil {
+			return b, u, tierBrowser, nil
+		}
+		why = append(why, fmt.Errorf("%s: browser: %w", u, err))
+	}
+	return "", "", "", oneLine(why)
 }
 
-// browserBody renders one URL with a bounded budget, reporting whether the
-// result is a real page rather than a challenge shell.
-func (l *homepageLoader) browserBody(ctx context.Context, url string) (string, bool) {
+// hostUnreachable reports a failure below HTTP: no DNS record, or no connection
+// at all. Chrome uses the same network, so it would only wait again.
+func hostUnreachable(err error) bool {
+	var dns *net.DNSError
+	var op *net.OpError
+	return errors.As(err, &dns) || errors.As(err, &op) && op.Op == "dial"
+}
+
+// oneLine joins errors on one log line.
+func oneLine(errs []error) error {
+	parts := make([]string, len(errs))
+	for i, e := range errs {
+		parts[i] = strings.ReplaceAll(e.Error(), "\n", " ")
+	}
+	return errors.New(strings.Join(parts, "; "))
+}
+
+// browserBody renders one URL with a bounded budget. A challenge shell is an
+// error, not a page.
+func (l *homepageLoader) browserBody(ctx context.Context, url string) (string, error) {
 	if l.browser == nil || !l.browser.available() {
-		return "", false
+		return "", errNoBrowser
 	}
 	bctx, cancel := context.WithTimeout(ctx, homepageBrowserBudget)
 	defer cancel()
 	body, err := l.browser.fetch(bctx, url)
-	if err != nil || !usableHomepage(body) {
-		return "", false
+	if err != nil {
+		if bctx.Err() != nil && ctx.Err() == nil {
+			return "", fmt.Errorf("no page within %s", homepageBrowserBudget)
+		}
+		return "", err
 	}
-	return body, true
+	if !usableHomepage(body) {
+		return "", errors.New("JS/challenge page")
+	}
+	return body, nil
 }
 
 // usableHomepage rejects empty bodies, Cloudflare interstitials and JS shells

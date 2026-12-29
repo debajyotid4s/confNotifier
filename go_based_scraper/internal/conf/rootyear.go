@@ -1,19 +1,22 @@
-// Legacy "root_year:{year}:{url}" candidate tags.
+// "root_year:{year}:{url}" candidate tags: one edition of a yearless address.
 package conf
 
 import "strconv"
 
-// ParseRootYearTag splits a legacy “root_year:{year}:{url}“ candidate into
-// its real URL and edition year.
-//
-// The root_year special-source type was retired in favour of path_probe, and no
-// new code emits the tag, but pending URLs written by older runs still resolve
-// through it. Python keeps this parser for exactly that reason
-// (scraper/pipeline/precheck.py::parse_root_year_tag), so Go does too.
+const rootYearPrefix = "root_year:"
+
+// RootYearTag names one edition of an address that is reused every year, such
+// as https://qpain.org, so each edition is visited once.
+func RootYearTag(url string, year int) string {
+	return rootYearPrefix + strconv.Itoa(year) + ":" + url
+}
+
+// ParseRootYearTag splits a “root_year:{year}:{url}“ candidate into its real
+// URL and edition year. Mirrors scraper/pipeline/precheck.py::parse_root_year_tag.
 //
 // The returned year is 0 when the URL carries no tag.
 func ParseRootYearTag(raw string) (url string, year int) {
-	const prefix = "root_year:"
+	const prefix = rootYearPrefix
 	if len(raw) <= len(prefix) || raw[:len(prefix)] != prefix {
 		return raw, 0
 	}

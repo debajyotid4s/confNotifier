@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"confnotifier/internal/chdetect"
+	"confnotifier/internal/conf"
 	"confnotifier/internal/store"
 )
 
@@ -67,6 +68,14 @@ func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
 		special = append(special, s)
 	}
 
+	// The certificate sweep only waits on crt.sh (up to a minute per query), so
+	// it runs beside the site scans.
+	sweepDone := make(chan struct{})
+	go func() {
+		defer close(sweepDone)
+		d.sweepCertificates(ctx)
+	}()
+
 	var candidates []string
 
 	// Homepage scanning: every regular homepage, anchored through classify_link.
@@ -81,7 +90,7 @@ func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
 		newCands, newRows := d.runSpecial(ctx, special)
 		candidates = append(candidates, newCands...)
 		if len(newRows) > 0 && !d.dryRun {
-			if _, err := store.SaveSeenLinksBulk(ctx, d.pool, toSeenLinks(newRows)); err != nil {
+			if _, err := store.QueueNewLinks(ctx, d.pool, toSeenLinks(newRows)); err != nil {
 				d.log.Printf("discovery: persist special claims: %v", err)
 			}
 		} else if len(newRows) > 0 {
@@ -89,24 +98,14 @@ func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
 		}
 	}
 
-	// Certificate-transparency sweep: queue any .ac.bd / .edu.bd host we have
-	// never seen (often a fresh conference subdomain) as a pending candidate.
-	// This is the one net that catches a subdomain link-discovery has never
-	// observed, so it runs independent of the others and fails open.
-	if d.crt != nil {
-		if n, err := Discover(ctx, d.pool, d.crt, d.dryRun, nowTime()); err != nil {
-			d.log.Printf("discovery: crt.sh sweep: %v", err)
-		} else if n > 0 {
-			d.log.Printf("discovery: crt.sh queued %d new candidate(s)", n)
-		}
-	}
+	<-sweepDone
 
 	// Merge pending + retryable URLs from earlier runs.
 	pending, err := store.LoadPendingURLs(ctx, d.pool)
 	if err != nil {
 		d.log.Printf("discovery: load pending: %v", err)
 	}
-	retryable, err := store.LoadRetryableURLs(ctx, d.pool)
+	retryable, waiting, err := store.LoadRetryableURLs(ctx, d.pool)
 	if err != nil {
 		d.log.Printf("discovery: load retryable: %v", err)
 	}
@@ -115,7 +114,44 @@ func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
 		retryURLs = append(retryURLs, sl.URL)
 	}
 
-	all := append(candidates, pending...)
-	unique := dedupSort(all)
-	return unique, retryURLs
+	if len(pending)+len(retryURLs)+len(waiting) > 0 {
+		d.log.Printf("discovery: from earlier runs: %d pending, %d to retry, %d waiting to retry",
+			len(pending), len(retryURLs), len(waiting))
+	}
+	return mergeEarlierRuns(candidates, pending, retryURLs, waiting), retryURLs
+}
+
+// mergeEarlierRuns adds the links left over from earlier runs to this run's.
+//
+// A page that failed is still on its homepage, so it is found again every run.
+// It must wait for its retry time like any other failed link.
+func mergeEarlierRuns(candidates, pending, retryURLs []string, waiting []store.SeenLink) []string {
+	notYet := make(map[string]bool, len(waiting))
+	for _, sl := range waiting {
+		notYet[conf.CanonicalURL(sl.URL)] = true
+	}
+	all := append(append([]string{}, retryURLs...), pending...)
+	for _, u := range candidates {
+		if !notYet[conf.CanonicalURL(u)] {
+			all = append(all, u)
+		}
+	}
+	return dedupSort(all)
+}
+
+// sweepCertificates queues any .ac.bd / .edu.bd host we have never seen (often
+// a fresh conference subdomain) as a pending candidate. This is the one net that
+// catches a subdomain link-discovery has never observed, so it runs independent
+// of the others and fails open.
+func (d *Discoverer) sweepCertificates(ctx context.Context) {
+	if d.crt == nil {
+		return
+	}
+	n, err := Discover(ctx, d.pool, d.crt, d.dryRun, nowTime())
+	if err != nil {
+		d.log.Printf("discovery: crt.sh sweep: %v", err)
+	}
+	if n > 0 {
+		d.log.Printf("discovery: crt.sh found %d new host(s)", n)
+	}
 }

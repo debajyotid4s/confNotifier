@@ -32,9 +32,7 @@ func handleSubdomainProbe(ctx context.Context, s Source, d *Discovery, state *So
 		if state.LastConfirmedYear == nil || year >= *state.LastConfirmedYear {
 			state.LastConfirmedYear = &year
 		}
-		if d.isNew(url) {
-			d.claim(url)
-		}
+		d.claimEdition(url, year)
 	}
 
 	live := func(url string, year int) bool {

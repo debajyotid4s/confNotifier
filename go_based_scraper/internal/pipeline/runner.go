@@ -111,7 +111,7 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 		candidates, retryURLs = r.disc.Run(ctx)
 		candidates = dedupeCandidates(candidates, r.logger)
 		if len(candidates) > 0 {
-			r.logger.Printf("discovery: found %d new candidate(s)", len(candidates))
+			r.logger.Printf("discovery: found %d link(s)", len(candidates))
 		}
 	}
 
@@ -129,29 +129,18 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 	} else {
 		r.logger.Printf("terminal (already decided): %d URL(s)", len(terminal))
 	}
-	pending, err := store.LoadPendingURLs(ctx, r.pool)
-	if err != nil {
-		r.logger.Printf("load pending: %v", err)
-		runErr = firstErr(runErr, err)
-	} else {
-		r.logger.Printf("pending retry URLs: %d", len(pending))
-	}
-	// Merge pending (already included in candidates from Discoverer.Run) with
-	// retryable URLs pulled separately.
-	retrySet := map[string]struct{}{}
-	for _, u := range retryURLs {
-		retrySet[u] = struct{}{}
-	}
-	for _, u := range pending {
-		if _, ok := retrySet[u]; !ok {
-			retryURLs = append(retryURLs, u)
-		}
-	}
 
 	processor := NewCandidateProcessor(newPoolStore(r.pool), index, terminal, retryURLs,
 		r.client, r.extract, r.stats, r.notifier, r.logger)
 	processor.SetDryRun(r.dryRun)
-	r.logger.Printf("phase 3: processing %d unique candidate(s)", len(candidates))
+	visited := 0
+	for _, u := range candidates {
+		if processor.AlreadyVisited(u) {
+			visited++
+		}
+	}
+	r.logger.Printf("phase 3: %d link(s): %d already visited, %d to check",
+		len(candidates), visited, len(candidates)-visited)
 	loop := NewLoop(processor, r.stats, statusFlushEvery, func(rows [][2]string) {
 		r.flushSeenLinks(ctx, rows)
 	}, r.logger)

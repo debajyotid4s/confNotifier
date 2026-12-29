@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"time"
 
 	"confnotifier/internal/store"
 )
@@ -21,6 +22,7 @@ type SourceState struct {
 	LastConfirmedYear *int
 	WorkingCandidate  string
 	ConsecutiveFail   int
+	UpdatedAt         time.Time // last save; for a failing homepage, its last attempt
 }
 
 // Clone returns a copy so callers can mutate without touching the store.
@@ -50,6 +52,7 @@ func (s DbStateStore) LoadAll(ctx context.Context) map[string]*SourceState {
 			LastConfirmedYear: ss.LastConfirmedYear,
 			WorkingCandidate:  ss.WorkingCandidate,
 			ConsecutiveFail:   ss.ConsecutiveFail,
+			UpdatedAt:         ss.UpdatedAt,
 		}
 	}
 	return out

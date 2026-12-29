@@ -125,7 +125,7 @@ func recoverLinks(ctx context.Context, p *store.Pool, links []string) int {
 	if len(rows) == 0 {
 		return 0
 	}
-	n, err := store.SaveSeenLinksBulk(ctx, p, rows)
+	n, err := store.QueueNewLinks(ctx, p, rows)
 	if err != nil {
 		return 0
 	}

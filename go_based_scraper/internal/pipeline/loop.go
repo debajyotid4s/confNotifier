@@ -45,12 +45,13 @@ func (l *Loop) Run(ctx context.Context, candidates []string) {
 		if l.stats.QuotaExhausted() {
 			l.logger.Printf("Daily quota exhausted — %d URL(s) remain pending for next run",
 				len(candidates)-idx)
-			return
+			break // still flush: links visited this run must stay visited
 		}
 		// Claim the URL as 'processing' (owned by the run's lease) before
 		// spending an extraction on it. A candidate already owned by a live
 		// lease is skipped; a fresh claim clears any stale lease atomically.
-		if l.claimer != nil {
+		// Visited links need no claim: Process drops them without opening them.
+		if l.claimer != nil && !l.processor.AlreadyVisited(url) {
 			if !l.claimer(ctx, url, l.lease) {
 				l.logger.Printf("skip %s: already owned by an active lease", url)
 				continue

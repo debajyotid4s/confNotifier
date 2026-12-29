@@ -26,7 +26,7 @@ import (
 func ClaimProcessing(ctx context.Context, p *Pool, url, lease string) (bool, error) {
 	terms := sqlTerms(TerminalStatuses)
 	res, err := p.Exec(ctx,
-		"INSERT INTO seen_links (url, source, status, processing_at) VALUES ($1, 'phase4', 'processing', NOW()) "+
+		"INSERT INTO seen_links (url, source, status, processing_at, leased_by) VALUES ($1, 'phase4', 'processing', NOW(), $2) "+
 			"ON CONFLICT (url) DO UPDATE SET status = 'processing', processing_at = NOW(), leased_by = $2 "+
 			"WHERE seen_links.status NOT IN "+terms+" AND seen_links.status <> 'processing'",
 		url, lease)

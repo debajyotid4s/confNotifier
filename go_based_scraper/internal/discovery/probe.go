@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -17,6 +18,10 @@ const probeTimeout = 10 * time.Second
 
 // userAgent is a browser UA so bare requests look like a real visitor.
 const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
+
+// errPageNotFound means the server answered that the page does not exist, so a
+// browser would not find it either.
+var errPageNotFound = errors.New("page not found")
 
 // HTTPFetcher is the cheapest transport tier: a plain GET with a browser UA.
 // Python's curl tier is folded in here — a second GET with a slightly longer
@@ -80,6 +85,9 @@ func (t httpTier) get(ctx context.Context, url string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return "", errPageNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", nil
 	}

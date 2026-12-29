@@ -13,6 +13,7 @@ type VerificationRow struct {
 	Title        string
 	Website      string
 	RawSource    string
+	DateStart    *string
 	AbstractDL   *string
 	AbstractLbl  *string
 	FullPAPERDL  *string
@@ -24,7 +25,7 @@ type VerificationRow struct {
 // scraper/verifier/queries._load_conferences_for_verification.
 func LoadVerificationRows(ctx context.Context, p *Pool, windowDays int) ([]VerificationRow, error) {
 	rows, err := p.Query(ctx, `
-		SELECT id, title, website, raw_source,
+		SELECT id, COALESCE(title, ''), COALESCE(website, ''), COALESCE(raw_source, ''), date_start,
 		       abstract_deadline, abstract_deadline_label,
 		       full_paper_deadline, full_paper_deadline_label
 		FROM conferences
@@ -47,10 +48,11 @@ func LoadVerificationRows(ctx context.Context, p *Pool, windowDays int) ([]Verif
 	var out []VerificationRow
 	for rows.Next() {
 		var r VerificationRow
-		var ab, al, fp, fl any
-		if err := rows.Scan(&r.ID, &r.Title, &r.Website, &r.RawSource, &ab, &al, &fp, &fl); err != nil {
+		var ds, ab, al, fp, fl any
+		if err := rows.Scan(&r.ID, &r.Title, &r.Website, &r.RawSource, &ds, &ab, &al, &fp, &fl); err != nil {
 			return nil, fmt.Errorf("scan verification row: %w", err)
 		}
+		r.DateStart = dateStr(ds)
 		r.AbstractDL = dateStr(ab)
 		r.AbstractLbl = dateStr(al)
 		r.FullPAPERDL = dateStr(fp)
