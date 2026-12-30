@@ -62,7 +62,8 @@ func SaveConference(ctx context.Context, p *Pool, conf map[string]any, existingI
 
 // updateConference merges a fresh extraction into the conference row found by
 // edition identity (existingID). Only non-NULL new values overwrite, so a thin
-// re-extraction never erases stored detail. Mirrors Python _update_conference.
+// re-extraction never erases stored detail, and a deadline never moves
+// back. Mirrors Python _update_conference otherwise.
 func updateConference(ctx context.Context, tx sqlExecer, conf map[string]any, existingID int) (*SaveConferenceResult, map[string]any, error) {
 	dlCols, dlVals := deadlineColumns(conf)
 	args := make([]any, 0, len(dlVals)+8)
@@ -72,7 +73,17 @@ func updateConference(ctx context.Context, tx sqlExecer, conf map[string]any, ex
 		setParts = append(setParts, fmt.Sprintf("%s = COALESCE($%d, %s)", col, len(args), col))
 	}
 	for i, col := range dlCols {
-		add(col, dlVals[i])
+		if !strings.HasSuffix(col, "_deadline") {
+			add(col, dlVals[i])
+			continue
+		}
+		// The later date wins, and the one it moved from is kept once, exactly as
+		// in the upsert (deadlineSetClause, deadlinePreviousSetClause).
+		args = append(args, dlVals[i])
+		setParts = append(setParts,
+			fmt.Sprintf("%[1]s = GREATEST($%[2]d, %[1]s)", col, len(args)),
+			fmt.Sprintf("%[1]s_previous = CASE WHEN $%[2]d > %[1]s AND %[1]s_previous IS NULL "+
+				"THEN %[1]s ELSE %[1]s_previous END", col, len(args)))
 	}
 	for _, col := range []string{"title", "date_start", "date_end", "city", "organizer", "category", "description"} {
 		add(col, nullIfEmpty(confStr(conf, col)))

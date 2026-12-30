@@ -73,9 +73,6 @@ func (o Outcome) String() string {
 	return "UNKNOWN"
 }
 
-// minConfidence is the floor below which an extraction is rejected.
-const minConfidence = 0.75
-
 // notifyWindowDays is how far ahead a saved conference is announced.
 const notifyWindowDays = 30
 

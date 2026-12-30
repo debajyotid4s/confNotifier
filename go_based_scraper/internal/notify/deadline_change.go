@@ -7,17 +7,17 @@ import (
 )
 
 // DeadlineChange describes one moved deadline for a conference. An empty Old
-// means a first-time discovery, which sendDeadlineChange skips.
+// means a first-time discovery, which the message skips.
 type DeadlineChange struct {
 	Old   *time.Time
 	New   *time.Time
 	Label string
 }
 
-// buildDeadlineChangeMessage composes the "deadline updated" channel post. Each
+// BuildDeadlineChangeMessage composes the "deadline updated" channel post. Each
 // change renders as "<s>old</s> → <b>new</b> 📝 <i>Updated</i>", prefixed by the
 // label (or two spaces when there is none).
-func buildDeadlineChangeMessage(title, website string, changes []DeadlineChange) string {
+func BuildDeadlineChangeMessage(title, website string, changes []DeadlineChange) string {
 	var lines []string
 	for _, c := range changes {
 		if c.Old == nil {

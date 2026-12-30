@@ -12,6 +12,7 @@ import (
 
 // fakeExtractor serves canned page text per URL and one canned extraction.
 type fakeExtractor struct {
+	only  string // when set, every other address fails to load
 	texts map[string]string
 	fails map[string]bool
 	byURL map[string]extract.ExtractResult
@@ -20,7 +21,7 @@ type fakeExtractor struct {
 
 func (f *fakeExtractor) Extract(_ context.Context, url string) (string, error) {
 	f.calls = append(f.calls, url)
-	if f.fails[url] {
+	if f.fails[url] || (f.only != "" && url != f.only) {
 		return "", errors.New("fetch failed")
 	}
 	return f.texts[url], nil
@@ -30,7 +31,7 @@ func (f *fakeExtractor) ExtractConferences(_ context.Context, _, sourceURL strin
 	if r, ok := f.byURL[sourceURL]; ok {
 		return r, nil
 	}
-	return extract.ExtractResult{"is_conference": true}, nil
+	return extract.ExtractResult{"is_conference": true, "confidence": 0.9}, nil
 }
 
 // TestReExtractFallsBackToWebsite: when raw_source cannot be fetched, the
@@ -62,7 +63,7 @@ func TestReExtractSkipsInconclusiveFirstPage(t *testing.T) {
 		},
 		byURL: map[string]extract.ExtractResult{
 			"https://site.test/":    {"is_conference": false},
-			"https://site.test/cfp": {"is_conference": true},
+			"https://site.test/cfp": {"is_conference": true, "confidence": 0.9},
 		},
 	}
 	v := &Verifier{extract: f, nowf: time.Now}

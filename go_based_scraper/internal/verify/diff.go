@@ -1,35 +1,25 @@
 // Deadline-change detection: diff a fresh extraction against stored values,
-// guard against swaps/mislabels/backward moves, and compose the channel post.
+// and guard against swaps, mislabels, backward moves and dates already passed.
 package verify
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"confnotifier/internal/conf"
 	"confnotifier/internal/extract"
+	"confnotifier/internal/notify"
 	"confnotifier/internal/store"
 )
 
-// buildChangeMessage composes the "deadline updated" channel post, rendering
-// each move as "<s>old</s> → <b>new</b> 📝 <i>Updated</i>". Mirrors the
-// Telegram strikethrough change alert.
-func buildChangeMessage(title, website string, changes []deadlineChange) string {
-	lines := make([]string, 0, len(changes))
+// changeMessage renders the moves as the "Deadline Updated" channel post.
+func changeMessage(title, website string, changes []deadlineChange) string {
+	out := make([]notify.DeadlineChange, 0, len(changes))
 	for _, c := range changes {
-		lines = append(lines, fmt.Sprintf("<s>%s</s> → <b>%s</b> 📝 <i>Updated</i>", shortDate(c.old), shortDate(c.new)))
+		from, to := conf.CoerceDate(c.old), conf.CoerceDate(c.new)
+		out = append(out, notify.DeadlineChange{Old: &from, New: &to, Label: c.label})
 	}
-	return fmt.Sprintf("📢 <b>Deadline Updated</b>\n\n<b>%s</b>\n\n%s\n\n🔗 <a href=\"%s\">%s</a>",
-		title, strings.Join(lines, "\n"), website, website)
-}
-
-// shortDate renders a YYYY-MM-DD date as "Jan 02" for the channel post.
-func shortDate(iso string) string {
-	if t, err := time.Parse("2006-01-02", iso); err == nil {
-		return t.Format("Jan 02")
-	}
-	return iso
+	return notify.BuildDeadlineChangeMessage(title, website, out)
 }
 
 // diffDeadlines compares a fresh extraction with stored values and returns the
@@ -155,4 +145,17 @@ func storedMap(row store.VerificationRow) map[string]any {
 		out["full_paper"] = *row.FullPAPERDL
 	}
 	return out
+}
+
+// stillOpen keeps the moves whose new deadline is today or later. A change
+// found late (the site had moved, or was down) can already be over, and nobody
+// can act on it any more.
+func stillOpen(changes []deadlineChange, now time.Time) []deadlineChange {
+	var open []deadlineChange
+	for _, c := range changes {
+		if !conf.DatePassed(conf.CoerceDate(c.new), now) {
+			open = append(open, c)
+		}
+	}
+	return open
 }

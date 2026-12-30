@@ -18,7 +18,7 @@ func TestReExtractFollowsMovedSite(t *testing.T) {
 		v := &Verifier{nowf: time.Now, extract: &fakeExtractor{
 			byURL: map[string]extract.ExtractResult{
 				dead:  {"is_conference": false},
-				moved: {"is_conference": true, "date_start": year + "-01-26"},
+				moved: {"is_conference": true, "confidence": 0.9, "date_start": year + "-01-26"},
 			}},
 			moved: func(_ context.Context, name string) ([]string, error) {
 				if name != "icfmucc" {

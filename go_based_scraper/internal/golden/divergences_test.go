@@ -31,6 +31,12 @@ func TestDivergenceConferenceRunningToday(t *testing.T) {
 		t.Error("a conference that ended is past")
 	}
 
+	// The last day counts as running, at any time of day.
+	lastDay := map[string]any{"date_start": "2026-12-21", "date_end": "2026-12-22"}
+	if conf.IsConferenceInPast(lastDay, now.Add(15*time.Hour)) {
+		t.Error("a conference on its last day must not count as past")
+	}
+
 	// No end date: the start date alone decides, since nothing says it is
 	// still running.
 	startOnly := map[string]any{"date_start": "2026-12-01"}
@@ -54,25 +60,27 @@ func TestDivergenceRootYearMalformed(t *testing.T) {
 	}
 }
 
-// TestDivergenceDeadlineWindowIsExact: the 30-day notify window in Go compares
-// exact elapsed time, while Python compares whole calendar days. Go is the more
-// precise of the two; the practical difference is at most one day at the edge.
-//
-// Reason: "deadline within 30 days" means 30*24h, not "30 midnights".
-func TestDivergenceDeadlineWindowIsExact(t *testing.T) {
+// TestDeadlineWindow: the 30-day notify window counts calendar days, like Python,
+// so a deadline due today is inside it whatever the time of day.
+func TestDeadlineWindow(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
 	within := map[string]any{
 		"abstract_deadline": now.Add(29 * 24 * time.Hour).Format(time.RFC3339),
 	}
-	if !deadlineWithin(within, 30, now) {
+	if !conf.HasOpenDeadlineWithin(within, 30, now) {
 		t.Error("a deadline 29 days out must be inside a 30-day window")
+	}
+
+	today := map[string]any{"abstract_deadline": "2026-12-22"}
+	if !conf.HasOpenDeadlineWithin(today, 30, now) {
+		t.Error("a deadline due today is still open")
 	}
 
 	outside := map[string]any{
 		"abstract_deadline": now.Add(45 * 24 * time.Hour).Format(time.RFC3339),
 	}
-	if deadlineWithin(outside, 30, now) {
+	if conf.HasOpenDeadlineWithin(outside, 30, now) {
 		t.Error("a deadline 45 days out must be outside a 30-day window")
 	}
 }

@@ -24,7 +24,7 @@ type Extractor interface {
 // exercised without a database.
 type Store interface {
 	SaveConference(ctx context.Context, result map[string]any, existingID int) (*store.SaveConferenceResult, error)
-	StoredSubmissionDeadlines(ctx context.Context, website string) (map[string]any, error)
+	StoredSubmissionDeadlines(ctx context.Context, website string, existingID int) (map[string]any, error)
 	MarkNotified(ctx context.Context, confID int) error
 	IncrementRetry(ctx context.Context, url string) error
 }
@@ -150,7 +150,7 @@ func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, 
 		return url, NotConference
 	}
 	confidence, _ := result["confidence"].(float64)
-	if confidence < minConfidence {
+	if confidence < conf.MinConfidence {
 		cp.logger.Printf("Low confidence %.2f for %s", confidence, url)
 		return url, LowConfidence
 	}
@@ -172,7 +172,7 @@ func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, 
 		return url, DuplicateURL
 	}
 	// Stored deadlines for validation.
-	stored := cp.storedDeadlines(ctx, reported)
+	stored := cp.storedDeadlines(ctx, reported, existingID)
 	verdict := conf.ValidateExtraction(result, stored, cp.now())
 	// A conference found after its deadline but before it starts is saved without
 	// an announcement: extensions are common, and only a saved conference gets

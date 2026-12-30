@@ -18,7 +18,7 @@ func IsConferenceInPast(conf map[string]any, now time.Time) bool {
 		now = time.Now().UTC()
 	}
 	start := CoerceDate(conf["date_start"])
-	if start.IsZero() || !start.Before(now) {
+	if start.IsZero() || !DatePassed(start, now) {
 		return false
 	}
 	end := CoerceDate(conf["date_end"])
@@ -26,25 +26,28 @@ func IsConferenceInPast(conf map[string]any, now time.Time) bool {
 		// No end date: nothing says it is still running.
 		return true
 	}
-	return end.Before(now)
+	return DatePassed(end, now)
 }
 
 // HasUsableContent returns true when an extraction carries at least one
 // fact worth storing: start/end dates or at least one deadline.
 func HasUsableContent(conf map[string]any) bool {
-	if _, ok := conf["date_start"]; ok {
+	if hasValue(conf["date_start"]) {
 		return true
 	}
-	if _, ok := conf["date_end"]; ok {
+	if hasValue(conf["date_end"]) {
 		return true
 	}
 	for _, typ := range SubmissionTypes {
-		if _, ok := conf[typ+"_deadline"]; ok {
+		if hasValue(conf[typ+"_deadline"]) {
 			return true
 		}
 	}
 	return false
 }
+
+// hasValue is false for nil too: sanitizing sets every missing date to nil.
+func hasValue(v any) bool { return v != nil && v != "" }
 
 // ExtractedDeadlines returns the parsed deadline dates present in an
 // extraction, in SubmissionTypes order, skipping unparseable ones.

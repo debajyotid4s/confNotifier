@@ -14,8 +14,8 @@ func (s poolStore) SaveConference(ctx context.Context, result map[string]any, ex
 	return store.SaveConference(ctx, s.p, result, existingID)
 }
 
-func (s poolStore) StoredSubmissionDeadlines(ctx context.Context, website string) (map[string]any, error) {
-	return store.StoredSubmissionDeadlines(ctx, s.p, website)
+func (s poolStore) StoredSubmissionDeadlines(ctx context.Context, website string, existingID int) (map[string]any, error) {
+	return store.StoredSubmissionDeadlines(ctx, s.p, website, existingID)
 }
 
 func (s poolStore) MarkNotified(ctx context.Context, confID int) error {

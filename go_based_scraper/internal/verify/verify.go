@@ -18,6 +18,10 @@ import (
 // VerifyWindowDays is how far ahead a conference is re-verified.
 const VerifyWindowDays = 30
 
+// maxUndated bounds how many conferences without a deadline are opened per recheck,
+// so they never use up the model quota the tracked ones need.
+const maxUndated = 5
+
 // Extractor re-extracts a conference page into a structured result.
 type Extractor interface {
 	Extract(ctx context.Context, url string) (string, error)
@@ -37,6 +41,7 @@ type Verifier struct {
 	client   *extract.Client
 	nowf     func() time.Time
 	moved    func(ctx context.Context, name string) ([]string, error)
+	checked  int // conferences whose page was read this run
 }
 
 // New builds a Verifier.
@@ -54,11 +59,8 @@ func (v *Verifier) Run(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if len(rows) == 0 {
-		_ = store.MarkVerificationDone(ctx, v.pool)
-		return 0, nil
-	}
 	sent := 0
+	v.checked = 0
 	for i := range rows {
 		n, err := v.processRow(ctx, rows[i])
 		sent += n
@@ -66,8 +68,53 @@ func (v *Verifier) Run(ctx context.Context) (int, error) {
 			fmt.Printf("deadline_verification: error processing %s: %v\n", rows[i].Website, err)
 		}
 	}
+	tracked := v.checked
+	undated, err := store.LoadUndatedRows(ctx, v.pool, maxUndated)
+	if err != nil {
+		fmt.Printf("deadline_verification: %v\n", err)
+	}
+	for i := range undated {
+		if err := v.checkUndated(ctx, undated[i]); err != nil {
+			fmt.Printf("deadline_verification: error processing %s: %v\n", undated[i].Website, err)
+		}
+	}
+	if tracked == 0 && len(rows) > 0 {
+		// Every page or the model failed: leave it unstamped, so the next run tries
+		// again instead of waiting out the interval.
+		fmt.Printf("deadline_verification: none of %d conference(s) could be checked, trying again next run\n", len(rows))
+		return sent, nil
+	}
+	fmt.Printf("deadline_verification: checked %d of %d tracked conference(s), %d without a deadline\n", tracked, len(rows), len(undated))
 	_ = store.MarkVerificationDone(ctx, v.pool)
 	return sent, nil
+}
+
+// checkUndated opens a conference that had no deadline yet. A deadline found now is
+// only saved: the announcement of a new conference and the daily digest pick it up.
+// An address that could not be read is tried again at the next recheck; one that
+// was read waits a week.
+func (v *Verifier) checkUndated(ctx context.Context, row store.VerificationRow) error {
+	result, usedURL, err := v.reExtract(ctx, row, nil)
+	if result == nil {
+		if err != nil {
+			return err
+		}
+		return store.MarkDeadlineChecked(ctx, v.pool, row.ID, nil, nil)
+	}
+	if err := store.MarkDeadlineChecked(ctx, v.pool, row.ID, result["date_start"], result["date_end"]); err != nil {
+		return err
+	}
+	updates, _ := diffDeadlines(result, nil, usedURL)
+	for _, u := range updates {
+		if err := store.ApplyDeadlineUpdate(ctx, v.pool, row.ID, u.typ, u.date, u.label); err != nil {
+			return err
+		}
+		fmt.Printf("deadline_verification: %s — first deadline found: %s %s\n", usedURL, u.label, u.date)
+	}
+	if len(updates) == 0 {
+		fmt.Printf("deadline_verification: %s — no deadline announced yet, looking again in a week\n", usedURL)
+	}
+	return nil
 }
 
 func (v *Verifier) now() time.Time { return v.nowf() }
@@ -80,6 +127,7 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 			"deadline changes may be missed, will retry next run\n", row.Title, row.RawSource, row.Website)
 		return 0, nil
 	}
+	v.checked++
 	if moved := usedURL != row.Website && usedURL != row.RawSource; moved {
 		fmt.Printf("deadline_verification: %s moved from %s to %s\n", row.Title, row.Website, usedURL)
 		if err := store.MoveConferenceWebsite(ctx, v.pool, row.ID, usedURL); err != nil {
@@ -103,9 +151,15 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 			return sent, err
 		}
 	}
-	if len(changes) > 0 && v.notifier != nil {
-		msg := buildChangeMessage(row.Title, usedURL, changes)
-		if _, err := v.notifier.SendPlain(ctx, msg); err == nil {
+	open := stillOpen(changes, v.now())
+	if len(open) < len(changes) {
+		fmt.Printf("deadline_verification: %s — new deadline already passed, saved but not announced\n", usedURL)
+	}
+	if len(open) > 0 && v.notifier != nil {
+		msg := changeMessage(row.Title, usedURL, open)
+		if _, err := v.notifier.SendPlain(ctx, msg); err != nil {
+			fmt.Printf("deadline_verification: %s — saved, but the post failed: %v\n", usedURL, err)
+		} else {
 			sent++
 		}
 	}
@@ -132,20 +186,25 @@ func (v *Verifier) reExtract(ctx context.Context, row store.VerificationRow, sto
 			fmt.Printf("deadline_verification: extraction error for %s: %v\n", url, err)
 			continue
 		}
-		if isConference(result) {
+		reason := untrusted(row, result, v.now())
+		if reason == "" {
 			return result, url, nil
 		}
-		fmt.Printf("deadline_verification: inconclusive re-extraction at %s\n", url)
+		fmt.Printf("deadline_verification: inconclusive re-extraction at %s (%s)\n", url, reason)
 	}
 	// Both known addresses are dead: the site may have moved to another host
-	// under the same name (icfmucc.netlify.app -> icfmucc.iiuc.ac.bd).
+	// under the same name (icfmucc.netlify.app -> icfmucc.iiuc.ac.bd). Only a known
+	// start date can show that it is the same edition.
+	if row.DateStart == nil {
+		return nil, "", firstErr
+	}
 	for _, url := range v.movedURLs(ctx, row) {
 		text, err := v.extract.Extract(ctx, url)
 		if err != nil {
 			continue
 		}
 		result, err := v.extract.ExtractConferences(ctx, text, url, stored, v.now(), v.client)
-		if err == nil && isConference(result) && sameEdition(row, result) {
+		if err == nil && untrusted(row, result, v.now()) == "" && result["date_start"] != nil {
 			return result, url, nil
 		}
 	}
@@ -186,12 +245,6 @@ func siteName(row store.VerificationRow) string {
 	return name
 }
 
-// sameEdition reports whether the page is about the stored edition's year.
-func sameEdition(row store.VerificationRow, result extract.ExtractResult) bool {
-	start := conf.CoerceDate(result["date_start"])
-	return row.DateStart != nil && !start.IsZero() && start.Year() == conf.CoerceDate(*row.DateStart).Year()
-}
-
 // candidateURLs returns the usable http(s) URLs in priority order, without
 // duplicates. A missing or non-http raw_source simply drops out.
 func candidateURLs(urls ...string) []string {
@@ -214,11 +267,6 @@ func isHTTPURL(raw string) bool {
 		return false
 	}
 	return u.Scheme == "http" || u.Scheme == "https"
-}
-
-func isConference(result extract.ExtractResult) bool {
-	ok, _ := result["is_conference"].(bool)
-	return ok
 }
 
 func orErr(first, next error) error {

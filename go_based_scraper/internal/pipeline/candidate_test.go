@@ -67,7 +67,7 @@ func (s *fakeStore) SaveConference(ctx context.Context, result map[string]any, e
 	return &store.SaveConferenceResult{Success: true, WasInserted: true, ConfID: 42}, nil
 }
 
-func (s *fakeStore) StoredSubmissionDeadlines(ctx context.Context, website string) (map[string]any, error) {
+func (s *fakeStore) StoredSubmissionDeadlines(ctx context.Context, website string, existingID int) (map[string]any, error) {
 	return s.stored, nil
 }
 

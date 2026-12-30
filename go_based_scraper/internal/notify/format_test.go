@@ -152,7 +152,7 @@ func TestBuildConferenceMessageTruncatesLongDescription(t *testing.T) {
 func TestBuildDeadlineChangeMessage(t *testing.T) {
 	old := time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
 	new := time.Date(2027, 2, 10, 0, 0, 0, 0, time.UTC)
-	msg := buildDeadlineChangeMessage("ICCIT", "https://e.com", []DeadlineChange{
+	msg := BuildDeadlineChangeMessage("ICCIT", "https://e.com", []DeadlineChange{
 		{Old: &old, New: &new, Label: "Abstract"},
 		{Old: nil, New: &new, Label: "Full Paper"}, // skipped: no old
 	})
@@ -168,7 +168,7 @@ func TestBuildDeadlineChangeMessage(t *testing.T) {
 }
 
 func TestBuildDeadlineChangeMessageEmpty(t *testing.T) {
-	msg := buildDeadlineChangeMessage("T", "https://e.com", nil)
+	msg := BuildDeadlineChangeMessage("T", "https://e.com", nil)
 	if msg != "" {
 		t.Errorf("expected empty message, got %q", msg)
 	}

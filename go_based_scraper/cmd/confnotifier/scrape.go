@@ -1,6 +1,7 @@
 package main
 
 import (
+	"confnotifier/internal/conf"
 	"confnotifier/internal/config"
 	"confnotifier/internal/discovery"
 	"confnotifier/internal/extract"
@@ -16,8 +17,14 @@ import (
 // telegramNotifier adapts notify.HTTPTelegram to pipeline.Notifier.
 type telegramNotifier struct{ t *notify.HTTPTelegram }
 
-func (n telegramNotifier) Notify(ctx context.Context, conf map[string]any) (bool, error) {
-	body := notify.BuildConferenceMessage(conf)
+// Notify posts a new conference. Deadlines that have passed are never shown, and
+// nothing is posted when none is open.
+func (n telegramNotifier) Notify(ctx context.Context, c map[string]any) (bool, error) {
+	c, open := conf.OpenDeadlinesOnly(c, time.Now())
+	if !open {
+		return false, nil
+	}
+	body := notify.BuildConferenceMessage(c)
 	if _, err := n.t.SendPlain(ctx, body); err != nil {
 		return false, err
 	}

@@ -10,18 +10,19 @@ import (
 )
 
 // StoredSubmissionDeadlines returns the currently stored submission deadlines
-// (abstract, full_paper) for a website, keyed by deadline type. It mirrors
+// (abstract, full_paper) keyed by deadline type: of conference existingID when it is
+// known (a merge may come from another website), else of the website. It mirrors
 // scraper/db/conferences/api.py::get_stored_submission_deadlines, which feeds
 // the pipeline's re-extraction context and validation.
-func StoredSubmissionDeadlines(ctx context.Context, p *Pool, website string) (map[string]any, error) {
+func StoredSubmissionDeadlines(ctx context.Context, p *Pool, website string, existingID int) (map[string]any, error) {
 	website = conf.CanonicalURL(website)
 	cols := []string{}
 	for _, typ := range submissionDeadlineColumns {
 		cols = append(cols, typ+"_deadline")
 	}
-	query := fmt.Sprintf("SELECT %s FROM conferences WHERE website = $1 "+
+	query := fmt.Sprintf("SELECT %s FROM conferences WHERE ($2 > 0 AND id = $2) OR ($2 <= 0 AND website = $1) "+
 		"ORDER BY date_start DESC NULLS LAST LIMIT 1", strings.Join(cols, ", "))
-	rows, err := p.Query(ctx, query, website)
+	rows, err := p.Query(ctx, query, website, existingID)
 	if err != nil {
 		return nil, fmt.Errorf("stored submission deadlines: %w", err)
 	}

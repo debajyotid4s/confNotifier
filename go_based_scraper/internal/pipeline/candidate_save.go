@@ -4,7 +4,6 @@ package pipeline
 
 import (
 	"context"
-	"time"
 
 	"confnotifier/internal/conf"
 )
@@ -68,7 +67,7 @@ func (cp *CandidateProcessor) saveAndNotify(ctx context.Context, url string, res
 		cp.stats.Bump("tba")
 		cp.logger.Printf("TBA conference (no dates yet): %s", asString(result["title"]))
 	}
-	if res.ConfID != 0 && hasDeadlineWithinDays(result, notifyWindowDays, cp.now()) {
+	if res.ConfID != 0 && conf.HasOpenDeadlineWithin(result, notifyWindowDays, cp.now()) {
 		if ok, err := cp.notifier.Notify(ctx, result); ok && err == nil {
 			_ = cp.store.MarkNotified(ctx, res.ConfID)
 			cp.stats.Bump("notifications")
@@ -79,25 +78,10 @@ func (cp *CandidateProcessor) saveAndNotify(ctx context.Context, url string, res
 	return url, Saved
 }
 
-func (cp *CandidateProcessor) storedDeadlines(ctx context.Context, website string) map[string]any {
-	stored, err := cp.store.StoredSubmissionDeadlines(ctx, website)
+func (cp *CandidateProcessor) storedDeadlines(ctx context.Context, website string, existingID int) map[string]any {
+	stored, err := cp.store.StoredSubmissionDeadlines(ctx, website, existingID)
 	if err != nil {
 		cp.logger.Printf("stored deadlines error for %s: %v", website, err)
 	}
 	return stored
-}
-
-// hasDeadlineWithinDays reports whether any deadline falls in [now, now+days].
-func hasDeadlineWithinDays(result map[string]any, days int, now time.Time) bool {
-	for _, typ := range conf.SubmissionTypes {
-		d := conf.CoerceDate(result[typ+"_deadline"])
-		if d.IsZero() {
-			continue
-		}
-		ds := d.Sub(now).Hours() / 24
-		if ds >= 0 && ds <= float64(days) {
-			return true
-		}
-	}
-	return false
 }

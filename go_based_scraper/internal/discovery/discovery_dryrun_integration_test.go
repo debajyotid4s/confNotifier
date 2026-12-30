@@ -4,7 +4,6 @@ package discovery
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"testing"
@@ -30,7 +29,7 @@ func TestDiscoverDryRunWritesNothing(t *testing.T) {
 	}
 	defer pool.Close()
 
-	var host = fmt.Sprintf("conf%08d.kuet.ac.bd", time.Now().UnixNano()%100000000)
+	var host = "conf" + yearless(time.Now().UnixNano()) + ".kuet.ac.bd"
 	var url = "https://" + host
 	mock := func() (*Client, *mockCrtServer) {
 		srv := newMockCrtServer(map[string]string{
@@ -69,6 +68,17 @@ func TestDiscoverDryRunWritesNothing(t *testing.T) {
 	if !persisted(ctx, pool, url) {
 		t.Error("live: seen_links row must be persisted")
 	}
+}
+
+// yearless makes eight digits from n, 3 to 8 only: any others could form an old
+// year ("conf12201934"), which discovery rightly rejects as a past edition.
+func yearless(n int64) string {
+	out := make([]byte, 8)
+	for i := range out {
+		out[i] = byte('3' + n%6)
+		n /= 6
+	}
+	return string(out)
 }
 
 func persisted(ctx context.Context, p *store.Pool, url string) bool {

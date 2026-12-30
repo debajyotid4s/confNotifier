@@ -74,16 +74,16 @@ func extractDeadlineDate(v any) any {
 	}
 }
 
-// deadlineSetClause keeps a stored deadline when the fresh extraction has none
-// and takes the new one otherwise, for both the date and its label.
+// deadlineSetClause keeps a stored deadline when the fresh extraction has none, and
+// otherwise the later of the two: a second page still quoting the date from before
+// an extension must not undo it. Only the recheck, which reads the conference's own
+// page, may correct a deadline backwards.
 func deadlineSetClause() string {
 	parts := []string{}
 	for _, typ := range DeadlineTypes {
-		for _, suffix := range []string{"", "_label"} {
-			parts = append(parts, fmt.Sprintf(
-				"%s_deadline%s = COALESCE(EXCLUDED.%s_deadline%s, conferences.%s_deadline%s)",
-				typ, suffix, typ, suffix, typ, suffix))
-		}
+		parts = append(parts,
+			fmt.Sprintf("%[1]s_deadline = GREATEST(EXCLUDED.%[1]s_deadline, conferences.%[1]s_deadline)", typ),
+			fmt.Sprintf("%[1]s_deadline_label = COALESCE(EXCLUDED.%[1]s_deadline_label, conferences.%[1]s_deadline_label)", typ))
 	}
 	return strings.Join(parts, ", ")
 }
@@ -98,7 +98,7 @@ func deadlinePreviousSetClause() string {
 			"%s_deadline_previous = CASE "+
 				"WHEN EXCLUDED.%s_deadline IS NOT NULL "+
 				"AND conferences.%s_deadline IS NOT NULL "+
-				"AND EXCLUDED.%s_deadline != conferences.%s_deadline "+
+				"AND EXCLUDED.%s_deadline > conferences.%s_deadline "+
 				"AND conferences.%s_deadline_previous IS NULL "+
 				"THEN conferences.%s_deadline "+
 				"ELSE conferences.%s_deadline_previous END",

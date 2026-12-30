@@ -26,16 +26,12 @@ func allDeadlinesPast(conf map[string]any, now time.Time) bool {
 			deadlines = append(deadlines, d)
 		}
 	}
-	return len(deadlines) > 0 && allBefore(deadlines, startOfDay(now))
+	return len(deadlines) > 0 && allPassed(deadlines, now)
 }
 
-func startOfDay(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-func allBefore(ds []time.Time, cutoff time.Time) bool {
+func allPassed(ds []time.Time, now time.Time) bool {
 	for _, d := range ds {
-		if !d.Before(cutoff) {
+		if !DatePassed(d, now) {
 			return false
 		}
 	}

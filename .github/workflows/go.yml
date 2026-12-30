@@ -84,7 +84,7 @@ jobs:
         run: |
           set -e
           go test -race -tags integration -p 1 -count=1 -timeout=120s \
-            ./internal/store/ ./internal/notify/ ./internal/api/
+            ./internal/store/ ./internal/verify/ ./internal/notify/ ./internal/api/
           go test -race -tags integration -p 1 -count=1 -timeout=60s \
             -run 'TestDiscoverDryRunWritesNothing' ./internal/discovery/
 

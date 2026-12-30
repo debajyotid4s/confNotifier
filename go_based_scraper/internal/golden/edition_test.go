@@ -91,20 +91,3 @@ func derefInt(p *int) int {
 	}
 	return *p
 }
-
-// deadlineWithin mirrors the pipeline's notify-window predicate so the
-// divergence test can assert the exact semantics without importing the
-// pipeline (which would create an import cycle in the golden package).
-func deadlineWithin(extraction map[string]any, days int, now time.Time) bool {
-	for _, typ := range conf.SubmissionTypes {
-		d := conf.CoerceDate(extraction[typ+"_deadline"])
-		if d.IsZero() {
-			continue
-		}
-		elapsed := d.Sub(now).Hours() / 24
-		if elapsed >= 0 && elapsed <= float64(days) {
-			return true
-		}
-	}
-	return false
-}
