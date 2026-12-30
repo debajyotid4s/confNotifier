@@ -43,8 +43,3 @@ func CanonicalURL(raw string) string {
 	}
 	return "https://" + hostname + path + cleanQuery(p.Query)
 }
-
-// SameURL returns true when two URLs denote the same page after canonicalisation.
-func SameURL(a, b string) bool {
-	return a != "" && b != "" && CanonicalURL(a) == CanonicalURL(b)
-}

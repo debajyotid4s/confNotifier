@@ -15,19 +15,6 @@ import (
 // SendTimeout bounds a single Telegram API call, matching notifier.config.
 const sendTimeout = 15 * time.Second
 
-// DefaultTelegramAPI is the production endpoint; overridable in tests.
-var DefaultTelegramAPI = "https://api.telegram.org"
-
-// Telegram is the slice of the Telegram Bot API the bot uses. Defined here so
-// tests inject a fake and never hit the network.
-type Telegram interface {
-	// Post sends a method call with a JSON payload and returns the parsed
-	// "result" object, or nil on any failure.
-	Post(ctx context.Context, method string, payload map[string]any) (map[string]any, error)
-	// DeleteMessage deletes a posted message by id.
-	DeleteMessage(ctx context.Context, messageID int) error
-}
-
 // HTTPTelegram is the production Telegram, talking to api.telegram.org.
 type HTTPTelegram struct {
 	botToken string
@@ -36,16 +23,22 @@ type HTTPTelegram struct {
 	client   *http.Client
 }
 
-var _ Telegram = (*HTTPTelegram)(nil)
-
-// NewHTTPTelegram builds a Telegram from the process environment.
-func NewHTTPTelegram() *HTTPTelegram {
-	return &HTTPTelegram{
+// NewHTTPTelegram builds a Telegram from the process environment, or says which
+// setting is missing.
+func NewHTTPTelegram() (*HTTPTelegram, error) {
+	t := &HTTPTelegram{
 		botToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
 		channel:  resolveChannel(os.Getenv("TELEGRAM_CHANNEL_ID"), os.Getenv("TELEGRAM_CHANNEL_LINK")),
-		baseURL:  DefaultTelegramAPI,
+		baseURL:  "https://api.telegram.org",
 		client:   &http.Client{Timeout: sendTimeout},
 	}
+	if t.botToken == "" {
+		return nil, fmt.Errorf("TELEGRAM_BOT_TOKEN not set")
+	}
+	if t.channel == "" {
+		return nil, fmt.Errorf("TELEGRAM_CHANNEL_ID or TELEGRAM_CHANNEL_LINK not set")
+	}
+	return t, nil
 }
 
 // NewTestHTTPTelegram builds a Telegram pointed at baseURL (for tests).
@@ -125,16 +118,4 @@ func (t *HTTPTelegram) SendPlain(ctx context.Context, text string) (int, error) 
 	}
 	id, _ := result["message_id"].(float64)
 	return int(id), nil
-}
-
-// DeleteMessage deletes a previously posted message.
-func (t *HTTPTelegram) DeleteMessage(ctx context.Context, messageID int) error {
-	if t.channel == "" || messageID == 0 {
-		return fmt.Errorf("no channel or message id")
-	}
-	_, err := t.Post(ctx, "deleteMessage", map[string]any{
-		"chat_id":    t.channel,
-		"message_id": messageID,
-	})
-	return err
 }

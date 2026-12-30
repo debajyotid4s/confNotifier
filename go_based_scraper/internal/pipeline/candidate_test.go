@@ -71,22 +71,14 @@ func (s *fakeStore) StoredSubmissionDeadlines(ctx context.Context, website strin
 	return s.stored, nil
 }
 
-func (s *fakeStore) MarkNotified(ctx context.Context, confID int) error { return nil }
 func (s *fakeStore) IncrementRetry(ctx context.Context, url string) error {
 	s.incRetry++
 	return nil
 }
 
-type fakeNotifier struct{ notified int }
-
-func (n *fakeNotifier) Notify(ctx context.Context, conf map[string]any) (bool, error) {
-	n.notified++
-	return true, nil
-}
-
 func newTestProcessor(st Store, ext Extractor) *CandidateProcessor {
 	return NewCandidateProcessor(st, store.NewConferenceIndex(), nil, nil,
-		nil, ext, &RunStats{}, &fakeNotifier{}, nil)
+		nil, ext, &RunStats{}, nil)
 }
 
 func TestProcessSaved(t *testing.T) {
@@ -143,7 +135,7 @@ func TestProcessTerminalSkipped(t *testing.T) {
 	fe := &fakeExtractor{cond: true, conf: true}
 	st := &fakeStore{}
 	cp := NewCandidateProcessor(st, store.NewConferenceIndex(),
-		[]string{"https://example.org/known"}, nil, nil, fe, &RunStats{}, &fakeNotifier{}, nil)
+		[]string{"https://example.org/known"}, nil, nil, fe, &RunStats{}, nil)
 	if _, outcome := cp.Process(context.Background(), "https://example.org/known"); outcome != AlreadyDecided {
 		t.Fatalf("outcome = %v, want ALREADY_DECIDED", outcome)
 	}
@@ -156,7 +148,7 @@ func TestProcessRetryableIncrements(t *testing.T) {
 	fe := &fakeExtractor{cond: true, conf: true}
 	fs := &fakeStore{}
 	cp := NewCandidateProcessor(fs, store.NewConferenceIndex(), nil,
-		[]string{"https://example.org/retry"}, nil, fe, &RunStats{}, &fakeNotifier{}, nil)
+		[]string{"https://example.org/retry"}, nil, fe, &RunStats{}, nil)
 	if _, outcome := cp.Process(context.Background(), "https://example.org/retry"); outcome != Saved {
 		t.Fatalf("outcome = %v, want SAVED", outcome)
 	}
@@ -188,10 +180,10 @@ func TestLoopStopsOnQuota(t *testing.T) {
 	stats := &RunStats{}
 	stats.MarkQuotaExhausted()
 	cp := NewCandidateProcessor(fs, store.NewConferenceIndex(), nil, nil,
-		nil, fe, stats, &fakeNotifier{}, nil)
+		nil, fe, stats, nil)
 	loop := NewLoop(cp, stats, 10, func(rows [][2]string) {}, nil)
 	loop.Run(context.Background(), []string{"a", "b", "c"})
-	if found := stats.Found(); found != 3 {
+	if found := stats.Counters().CandidatesFound; found != 3 {
 		t.Fatalf("found = %d, want 3", found)
 	}
 	// Quota was exhausted up front, so nothing should be saved.

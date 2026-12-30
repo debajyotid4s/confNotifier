@@ -51,7 +51,7 @@ func (b *BrowserFetcher) fetch(ctx context.Context, url string) (string, error) 
 	defer cancelTo()
 
 	// Inject the stealth script into every new document before navigation.
-	if _, err := chromedp.Run(toCtx, injectStealth(toCtx)); err != nil {
+	if _, err := chromedp.Run(toCtx, injectStealth()); err != nil {
 		// Running out of time is this page's problem. Other pages share this
 		// Chrome, so restart it only when the browser itself failed.
 		if toCtx.Err() == nil {

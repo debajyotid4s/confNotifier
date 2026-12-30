@@ -1,13 +1,8 @@
-# Build-context filter for Dockerfile.scraper (context: repo root).
-#
-# The scraper image copies go_based_scraper/ into its builder. Keep captured
-# logs, secrets and test-only material out of the context and the build cache.
-
-go_based_scraper/.env
-go_based_scraper/.env.*
-go_based_scraper/logs_*/
-go_based_scraper/*.log
-go_based_scraper/verify
-go_based_scraper/testdata/
-go_based_scraper/tools/
-go_based_scraper/*.md
+# Build context of go_based_scraper/Dockerfile.scraper: only what it copies.
+*
+!go_based_scraper
+!config/sources.json
+go_based_scraper/.env*
+go_based_scraper/testdata
+**/*_test.go
+**/*.log

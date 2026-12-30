@@ -153,7 +153,7 @@ func (s *Server) handleNotifyDaily(w http.ResponseWriter, r *http.Request) {
 	enqueuePush(r.Context(), s.pool, "digest", body, "", s.notifyCfg.broadcastTopic,
 		map[string]string{"type": "daily_digest", "screen": "upcoming"})
 	results["broadcast"] = map[string]any{"sent": true, "body": body}
-	results["bookmarks"] = s.doNotifyBookmarks(r.Context(), r)
+	results["bookmarks"] = s.doNotifyBookmarks(r.Context())
 	markers.set(marker)
 	writeJSON(w, http.StatusOK, results)
 }

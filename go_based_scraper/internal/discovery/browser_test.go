@@ -75,10 +75,10 @@ func TestTieredProbeEscalatesToBrowser(t *testing.T) {
 	browser := NewBrowserFetcher(discoverChrome())
 	probe := NewTieredProbe(http, browser, true)
 
-	body, err := probe.verified(context.Background(), srv.URL, 2027, 2026)
-	if err != nil {
+	if err := probe.verified(context.Background(), srv.URL, 2027, 2026); err != nil {
 		t.Fatalf("verified error: %v", err)
 	}
+	body := strings.Join(probe.cache[srv.URL], "")
 	if body == "" {
 		t.Skip("headless Chrome produced no rendered body in this environment")
 	}

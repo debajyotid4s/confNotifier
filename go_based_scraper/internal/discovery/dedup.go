@@ -18,15 +18,6 @@ type Discovery struct {
 	live       []string // editions seen live this run, for the log
 }
 
-// NewDiscovery builds a Discovery deduped against already-seen URLs.
-func NewDiscovery(seen []string) *Discovery {
-	m := make(map[string]struct{}, len(seen))
-	for _, u := range seen {
-		m[canonical(u)] = struct{}{}
-	}
-	return &Discovery{seen: m}
-}
-
 // NewDiscoveryVisited builds a Discovery that knows which URLs earlier runs
 // already decided, and the latest edition year each visit covers.
 func NewDiscoveryVisited(visited map[string]int) *Discovery {
@@ -93,9 +84,6 @@ func (d *Discovery) claim(url string) {
 
 // Len returns the number of new candidates claimed.
 func (d *Discovery) Len() int { return len(d.candidates) }
-
-// Rows returns the (url, source) pairs for bulk persistence.
-func (d *Discovery) Rows() [][2]string { return d.rows }
 
 // dedupSort returns a sorted, de-duplicated, canonical URL list.
 func dedupSort(in []string) []string {

@@ -76,7 +76,8 @@ func TestMarkURLStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mark status: %v", err)
 	}
-	ok, err := IsURLProcessed(ctx, p, "https://example.com/test")
+	var ok bool
+	err = p.QueryRow(ctx, "SELECT status = 'extracted' FROM seen_links WHERE url = $1", "https://example.com/test").Scan(&ok)
 	if err != nil {
 		t.Fatalf("is processed: %v", err)
 	}
@@ -100,33 +101,5 @@ func TestSaveDomainStrategy(t *testing.T) {
 	err := SaveDomainStrategy(ctx, p, "example.com", "stdlib", "https://example.com")
 	if err != nil {
 		t.Fatalf("save strategy: %v", err)
-	}
-}
-
-func TestGetTaskLastRun(t *testing.T) {
-	ctx := context.Background()
-	p := testPool(t)
-	_, err := GetTaskLastRun(ctx, p, "deadline_verification")
-	if err != nil {
-		t.Fatalf("get task last run: %v", err)
-	}
-}
-
-func TestMarkVerificationDone(t *testing.T) {
-	ctx := context.Background()
-	p := testPool(t)
-	err := MarkVerificationDone(ctx, p)
-	if err != nil {
-		t.Fatalf("mark verification done: %v", err)
-	}
-}
-
-func TestMarkNotified(t *testing.T) {
-	ctx := context.Background()
-	p := testPool(t)
-	// Should succeed even if conf_id doesn't exist (no rows affected)
-	err := MarkNotified(ctx, p, 999999)
-	if err != nil {
-		t.Fatalf("mark notified: %v", err)
 	}
 }

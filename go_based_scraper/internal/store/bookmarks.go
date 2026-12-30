@@ -10,13 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Bookmark represents a bookmarks row.
-type Bookmark struct {
-	UserID       string
-	ConferenceID int
-	CreatedAt    time.Time
-}
-
 // BookmarkedIDs returns the set of conference ids a user has bookmarked, or an
 // empty set when the user has none (or on error, which is non-fatal for a read).
 func BookmarkedIDs(p *Pool, userID string, ids []int) (map[int]bool, error) {
@@ -56,26 +49,6 @@ func DeleteBookmark(ctx context.Context, p *Pool, userID string, confID int) err
 		"DELETE FROM bookmarks WHERE user_id = $1 AND conference_id = $2",
 		userID, confID)
 	return err
-}
-
-// GetUserBookmarks returns bookmarks for a user.
-func GetUserBookmarks(ctx context.Context, p *Pool, userID string) ([]Bookmark, error) {
-	var bookmarks []Bookmark
-	rows, err := p.Query(ctx,
-		"SELECT user_id, conference_id, created_at FROM bookmarks WHERE user_id = $1 ORDER BY created_at DESC",
-		userID)
-	if err != nil {
-		return nil, fmt.Errorf("get user bookmarks: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var b Bookmark
-		if err := rows.Scan(&b.UserID, &b.ConferenceID, &b.CreatedAt); err != nil {
-			return nil, fmt.Errorf("scan bookmark: %w", err)
-		}
-		bookmarks = append(bookmarks, b)
-	}
-	return bookmarks, nil
 }
 
 // DeviceToken represents a device_tokens row.

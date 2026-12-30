@@ -92,7 +92,7 @@ func TestProbeAsksClosedHostOnce(t *testing.T) {
 			return reply(status, "")
 		}).http, nil, true)
 		for _, path := range []string{"/2028/", "/2027/", "/"} {
-			_, _ = p.verified(context.Background(), "https://icx.edu.bd"+path, 2027, 2026)
+			_ = p.verified(context.Background(), "https://icx.edu.bd"+path, 2027, 2026)
 		}
 		if len(asked) != want {
 			t.Errorf("HTTP %d: asked %d addresses, want %d", status, len(asked), want)

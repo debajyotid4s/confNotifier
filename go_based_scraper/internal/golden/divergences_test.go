@@ -59,28 +59,3 @@ func TestDivergenceRootYearMalformed(t *testing.T) {
 		t.Errorf("malformed tag rewrote the URL to %q", url)
 	}
 }
-
-// TestDeadlineWindow: the 30-day notify window counts calendar days, like Python,
-// so a deadline due today is inside it whatever the time of day.
-func TestDeadlineWindow(t *testing.T) {
-	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
-
-	within := map[string]any{
-		"abstract_deadline": now.Add(29 * 24 * time.Hour).Format(time.RFC3339),
-	}
-	if !conf.HasOpenDeadlineWithin(within, 30, now) {
-		t.Error("a deadline 29 days out must be inside a 30-day window")
-	}
-
-	today := map[string]any{"abstract_deadline": "2026-12-22"}
-	if !conf.HasOpenDeadlineWithin(today, 30, now) {
-		t.Error("a deadline due today is still open")
-	}
-
-	outside := map[string]any{
-		"abstract_deadline": now.Add(45 * 24 * time.Hour).Format(time.RFC3339),
-	}
-	if conf.HasOpenDeadlineWithin(outside, 30, now) {
-		t.Error("a deadline 45 days out must be outside a 30-day window")
-	}
-}

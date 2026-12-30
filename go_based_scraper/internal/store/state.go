@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // DomainStrategy holds a domain's fetch strategy.
@@ -39,6 +40,15 @@ func SaveDomainStrategy(ctx context.Context, p *Pool, domain, strategy, loadedUR
 			"loaded_url = EXCLUDED.loaded_url, updated_at = NOW()",
 		domain, strategy, loadedURL)
 	return err
+}
+
+// SourceState holds learned per-source resolver state.
+type SourceState struct {
+	Name              string
+	LastConfirmedYear *int
+	WorkingCandidate  string
+	ConsecutiveFail   int
+	UpdatedAt         time.Time
 }
 
 // LoadSourceStates returns learned resolver state keyed by source name.

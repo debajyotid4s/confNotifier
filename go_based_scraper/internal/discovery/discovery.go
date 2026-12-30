@@ -17,10 +17,9 @@ type Discoverer struct {
 	crt     *Client
 	dryRun  bool // when true, discovery fetches and classifies but writes nothing
 
-	// Optional LLM triage for flagged homepages (see triage.go). Both nil by
+	// Optional LLM triage for flagged homepages (see triage.go). Nil by
 	// default, so discovery without an LLM key still records and flags.
 	triager chdetect.Triager
-	sender  chdetect.Sender
 }
 
 // SetDryRun toggles read-only discovery: discovery still runs (fetch + classify
@@ -44,13 +43,6 @@ func New(p *store.Pool, logger *log.Logger) *Discoverer {
 	}
 }
 
-// WithCrtClient overrides the crt.sh discovery client (used by tests to point
-// at a mock cert-transparency log).
-func (d *Discoverer) WithCrtClient(c *Client) *Discoverer {
-	d.crt = c
-	return d
-}
-
 // Run discovers candidates from homepage scanning and special sources, merges
 // pending/retryable URLs from previous runs, and persists new claims.
 //
@@ -58,7 +50,7 @@ func (d *Discoverer) WithCrtClient(c *Client) *Discoverer {
 // discovery source degrades independently: a failed runner logs and continues,
 // never aborting the run.
 func (d *Discoverer) Run(ctx context.Context) ([]string, []string) {
-	sources := LoadSources("")
+	sources := LoadSources()
 	regular := RegularDomains(sources)
 	special := []Source{}
 	for _, s := range sources {

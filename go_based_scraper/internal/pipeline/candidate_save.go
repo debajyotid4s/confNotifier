@@ -1,5 +1,4 @@
-// Candidate processing tail: extraction, dry-run reporting, save and
-// notification. Split out of candidate.go so each file stays small.
+// Candidate processing tail: extraction, dry-run reporting and save.
 package pipeline
 
 import (
@@ -39,7 +38,7 @@ func (cp *CandidateProcessor) doExtract(ctx context.Context, url string) (map[st
 	return result, err
 }
 
-func (cp *CandidateProcessor) saveAndNotify(ctx context.Context, url string, result map[string]any, existingID int) (string, Outcome) {
+func (cp *CandidateProcessor) save(ctx context.Context, url string, result map[string]any, existingID int) (string, Outcome) {
 	if cp.dryRun {
 		cp.stats.Bump("inserted")
 		cp.logger.Printf("DRY-RUN would save conference: %s", asString(result["title"]))
@@ -70,14 +69,6 @@ func (cp *CandidateProcessor) saveAndNotify(ctx context.Context, url string, res
 	if !conf.HasUsableContent(result) {
 		cp.stats.Bump("tba")
 		cp.logger.Printf("TBA conference (no dates yet): %s", asString(result["title"]))
-	}
-	if res.ConfID != 0 && conf.HasOpenDeadlineWithin(result, notifyWindowDays, cp.now()) {
-		if ok, err := cp.notifier.Notify(ctx, result); ok && err == nil {
-			_ = cp.store.MarkNotified(ctx, res.ConfID)
-			cp.stats.Bump("notifications")
-		}
-	} else {
-		cp.logger.Printf("No deadline within %d days — saved but not announced", notifyWindowDays)
 	}
 	return url, Saved
 }

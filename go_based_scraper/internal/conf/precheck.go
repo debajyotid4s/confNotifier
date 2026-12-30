@@ -38,7 +38,7 @@ func HasUsableContent(conf map[string]any) bool {
 	if hasValue(conf["date_end"]) {
 		return true
 	}
-	for _, typ := range SubmissionTypes {
+	for _, typ := range DeadlineTypes {
 		if hasValue(conf[typ+"_deadline"]) {
 			return true
 		}
@@ -50,7 +50,7 @@ func HasUsableContent(conf map[string]any) bool {
 func hasValue(v any) bool { return v != nil && v != "" }
 
 // ExtractedDeadlines returns the parsed deadline dates present in an
-// extraction, in SubmissionTypes order, skipping unparseable ones.
+// extraction, in DeadlineTypes order, skipping unparseable ones.
 //
 // Python's extracted_deadlines returns date objects, and the dedup index uses
 // them to derive an edition year when date_start is unknown. Returning the
@@ -58,7 +58,7 @@ func hasValue(v any) bool { return v != nil && v != "" }
 // deadline-only records never merged with their existing edition.
 func ExtractedDeadlines(conf map[string]any) []time.Time {
 	var out []time.Time
-	for _, typ := range SubmissionTypes {
+	for _, typ := range DeadlineTypes {
 		if d := CoerceDate(conf[typ+"_deadline"]); !d.IsZero() {
 			out = append(out, d)
 		}

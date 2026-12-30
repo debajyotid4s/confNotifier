@@ -29,7 +29,7 @@ func diffDeadlines(result extract.ExtractResult, stored map[string]any, website 
 	swapped := swappedFields(result, stored)
 	var updates []deadlineUpdate
 	var changes []deadlineChange
-	for _, typ := range conf.SubmissionTypes {
+	for _, typ := range conf.DeadlineTypes {
 		if swapped[typ] {
 			fmt.Printf("deadline_verification: %s — %s swapped, skipping\n", website, typ)
 			continue
@@ -75,7 +75,7 @@ func diffDeadlines(result extract.ExtractResult, stored map[string]any, website 
 // acceptForwardSwap reports whether a backward move corrects a misplaced value
 // (the stored old date now matches the other field's extracted date).
 func acceptForwardSwap(result extract.ExtractResult, typ string, oldDate time.Time) bool {
-	for _, other := range conf.SubmissionTypes {
+	for _, other := range conf.DeadlineTypes {
 		if other == typ {
 			continue
 		}
@@ -92,7 +92,7 @@ func acceptForwardSwap(result extract.ExtractResult, typ string, oldDate time.Ti
 func swappedFields(result extract.ExtractResult, stored map[string]any) map[string]bool {
 	newVals := map[string]time.Time{}
 	storedVals := map[string]time.Time{}
-	for _, typ := range conf.SubmissionTypes {
+	for _, typ := range conf.DeadlineTypes {
 		newVals[typ] = conf.CoerceDate(result[typ+"_deadline"])
 		if s, ok := stored[typ].(string); ok && s != "" {
 			if t, err := time.Parse("2006-01-02", s); err == nil {

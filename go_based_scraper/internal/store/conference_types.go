@@ -13,20 +13,6 @@ var DeadlineTypes = []string{
 	"camera_ready", "registration",
 }
 
-// ConferenceRow represents a conference row returned by the DB.
-type ConferenceRow struct {
-	ID          int
-	Title       string
-	DateStart   string
-	DateEnd     *string
-	City        *string
-	Country     string
-	Website     string
-	Organizer   *string
-	Category    *string
-	Description *string
-}
-
 // ConferenceIndex holds the in-memory dedup index.
 type ConferenceIndex struct {
 	ByURL     map[string]int // website -> conference_id
@@ -94,13 +80,4 @@ func (ci *ConferenceIndex) FindByUrl(website string) int {
 		return 0
 	}
 	return ci.ByURL[conf.CanonicalURL(website)]
-}
-
-// FindByIdentity returns the conference id for an edition key, or 0 if absent.
-func (ci *ConferenceIndex) FindByIdentity(key string) int {
-	return ci.ByEdition[key]
-}
-
-func editionKey(website, title, dateStart string) string {
-	return website + "|" + title + "|" + dateStart
 }

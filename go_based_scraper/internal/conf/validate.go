@@ -29,7 +29,7 @@ func ValidateExtraction(conf map[string]any, storedDeadlines map[string]any, now
 	if storedDeadlines != nil {
 		newVals := make(map[string]time.Time)
 		storedVals := make(map[string]time.Time)
-		for _, t := range SubmissionTypes {
+		for _, t := range DeadlineTypes {
 			newVals[t] = CoerceDate(conf[t+"_deadline"])
 			storedVals[t] = CoerceDate(storedDeadlines[t])
 		}
@@ -44,12 +44,12 @@ func ValidateExtraction(conf map[string]any, storedDeadlines map[string]any, now
 
 func CheckDeadlineSwap(newVals, storedVals map[string]time.Time) []string {
 	var swapped []string
-	for i, t1 := range SubmissionTypes {
+	for i, t1 := range DeadlineTypes {
 		n1, ok1 := newVals[t1]
 		if !ok1 || n1.IsZero() {
 			continue
 		}
-		for _, t2 := range SubmissionTypes[i+1:] {
+		for _, t2 := range DeadlineTypes[i+1:] {
 			n2, ok2 := newVals[t2]
 			if !ok2 || n2.IsZero() || n1 == n2 {
 				continue

@@ -87,45 +87,8 @@ func TestRecheckAnnouncesOnlyOpenDeadlines(t *testing.T) {
 	}
 }
 
-// A recheck that could read no page is not stamped as done, so the next run
-// tries again; one that read a page is.
-func TestRunStampsOnlyARealRecheck(t *testing.T) {
-	if os.Getenv("TEST_DATABASE_URL") == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-	ctx := context.Background()
-	p, err := store.NewPool(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(p.Close)
-	const site = "https://stamp.example/"
-	due := time.Now().UTC().AddDate(0, 0, 9).Format("2006-01-02")
-	res, err := store.SaveConference(ctx, p, map[string]any{"title": "Stamp Conf", "website": site, "abstract_deadline": due}, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _, _ = p.Exec(context.Background(), "DELETE FROM conferences WHERE id = $1", res.ConfID) })
-	if _, err := p.Exec(ctx, "DELETE FROM daily_tasks WHERE task_name = 'deadline_verification'"); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		confidence float64
-		stamped    bool
-	}{{0.1, false}, {0.9, true}} {
-		v := New(p, &fakeExtractor{only: site, byURL: map[string]extract.ExtractResult{
-			site: {"is_conference": true, "confidence": c.confidence, "abstract_deadline": due}}}, &fakePoster{}, nil)
-		if _, err := v.Run(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if last, err := store.GetTaskLastRun(ctx, p, "deadline_verification"); err != nil || (last != nil) != c.stamped {
-			t.Errorf("confidence %.1f: last run = %v (%v), want stamped = %v", c.confidence, last, err, c.stamped)
-		}
-	}
-}
-
 // A conference saved without a deadline is opened once a week until it announces
-// one; then it is waiting to be announced like any new conference.
+// one; then the daily digest shows it.
 func TestUndatedConferenceReopenedWeekly(t *testing.T) {
 	if os.Getenv("TEST_DATABASE_URL") == "" {
 		t.Skip("TEST_DATABASE_URL not set")
@@ -189,18 +152,18 @@ func TestUndatedConferenceReopenedWeekly(t *testing.T) {
 	if len(poster.posts) != 0 {
 		t.Errorf("a first deadline was posted as a change: %q", poster.posts)
 	}
-	pending, err := store.LoadUnnotifiedConferences(ctx, p, VerifyWindowDays)
+	rows, err := store.LoadReminderRows(ctx, p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
-	for _, c := range pending {
-		if c.ID == res.ConfID {
-			found = c.DateStart != nil && *c.DateStart == day(90) && len(c.Deadlines) == 1 && c.Deadlines[0].Date == day(12)
+	for _, r := range rows {
+		if r.Website == site {
+			found = r.Deadline.Format("2006-01-02") == day(12) && r.Previous == nil
 		}
 	}
 	if !found {
-		t.Error("the conference is not waiting to be announced with its new dates")
+		t.Error("the digest does not show the conference with its new deadline")
 	}
 }
 

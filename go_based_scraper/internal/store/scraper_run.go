@@ -11,7 +11,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"time"
 )
 
 // Run statuses for a scraper_runs row. They describe the job's lifecycle, which
@@ -20,7 +19,6 @@ const (
 	RunStatusRunning   = "running"
 	RunStatusCompleted = "completed"
 	RunStatusFailed    = "failed"
-	RunStatusCancelled = "cancelled"
 )
 
 // RunCounters is the set of run counters persisted to scraper_runs. It mirrors
@@ -35,33 +33,7 @@ type RunCounters struct {
 	TBA                 int
 	Skipped             int
 	Failed              int
-	NotificationsSent   int
 	QuotaExhausted      bool
-}
-
-// ScraperRun is a single scraper_runs row.
-type ScraperRun struct {
-	ID                  int64
-	Status              string
-	StartedAt           time.Time
-	HeartbeatAt         *time.Time
-	FinishedAt          *time.Time
-	CommitSHA           *string
-	GithubRunID         *string
-	TriggerSource       *string
-	DryRun              bool
-	CandidatesFound     int
-	CandidatesProcessed int
-	ExtractionAttempts  int
-	Inserted            int
-	Updated             int
-	Merged              int
-	TBA                 int
-	Skipped             int
-	Failed              int
-	NotificationsSent   int
-	QuotaExhausted      bool
-	ErrorSummary        *string
 }
 
 // RunMeta is the metadata known when a run starts.
@@ -135,12 +107,12 @@ func HeartbeatScraperRun(ctx context.Context, p *Pool, id int64, c RunCounters) 
 		    heartbeat_at = NOW(),
 		    candidates_found = $2, candidates_processed = $3, extraction_attempts = $4,
 		    inserted = $5, updated = $6, merged = $7, tba = $8, skipped = $9,
-		    failed = $10, notifications_sent = $11, quota_exhausted = $12
+		    failed = $10, quota_exhausted = $11
 		WHERE id = $1`,
 		id,
 		c.CandidatesFound, c.CandidatesProcessed, c.ExtractionAttempts,
 		c.Inserted, c.Updated, c.Merged, c.TBA, c.Skipped,
-		c.Failed, c.NotificationsSent, c.QuotaExhausted)
+		c.Failed, c.QuotaExhausted)
 	if err != nil {
 		return fmt.Errorf("heartbeat scraper_run: %w", err)
 	}
@@ -155,12 +127,12 @@ func FinalizeScraperRun(ctx context.Context, p *Pool, id int64, status string, c
 		    status = $2, finished_at = NOW(), error_summary = $3,
 		    candidates_found = $4, candidates_processed = $5, extraction_attempts = $6,
 		    inserted = $7, updated = $8, merged = $9, tba = $10, skipped = $11,
-		    failed = $12, notifications_sent = $13, quota_exhausted = $14
+		    failed = $12, quota_exhausted = $13
 		WHERE id = $1`,
 		id, status, errorSummary,
 		c.CandidatesFound, c.CandidatesProcessed, c.ExtractionAttempts,
 		c.Inserted, c.Updated, c.Merged, c.TBA, c.Skipped,
-		c.Failed, c.NotificationsSent, c.QuotaExhausted)
+		c.Failed, c.QuotaExhausted)
 	if err != nil {
 		return fmt.Errorf("finalize scraper_run: %w", err)
 	}

@@ -5,7 +5,7 @@ import "time"
 
 func contextMismatchDetails(conf map[string]any) map[string]string {
 	details := map[string]string{}
-	for _, typ := range SubmissionTypes {
+	for _, typ := range DeadlineTypes {
 		ctx, _ := conf[typ+"_deadline_context"].(string)
 		if ctx == "" {
 			continue
@@ -21,7 +21,7 @@ func contextMismatchDetails(conf map[string]any) map[string]string {
 // allDeadlinesPast compares calendar days: a deadline due today is still open.
 func allDeadlinesPast(conf map[string]any, now time.Time) bool {
 	var deadlines []time.Time
-	for _, typ := range SubmissionTypes {
+	for _, typ := range DeadlineTypes {
 		if d := CoerceDate(conf[typ+"_deadline"]); !d.IsZero() {
 			deadlines = append(deadlines, d)
 		}

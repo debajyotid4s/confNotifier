@@ -13,12 +13,6 @@ type loginIn struct {
 	DeviceInfo string `json:"device_info"`
 }
 
-// authRateLimit / authRateWindow throttle sign-in attempts per provider per IP.
-const (
-	authRateLimit  = 10
-	authRateWindow = 60
-)
-
 // GRACE_PERIOD_DAYS is how long a soft-deleted account stays restorable.
 const gracePeriodDays = 7
 

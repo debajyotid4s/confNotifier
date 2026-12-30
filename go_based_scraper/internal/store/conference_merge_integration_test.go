@@ -98,3 +98,10 @@ func TestSaveNeverMovesDeadlineBack(t *testing.T) {
 		t.Errorf("stored deadlines by id = %v (%v)", stored, err)
 	}
 }
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

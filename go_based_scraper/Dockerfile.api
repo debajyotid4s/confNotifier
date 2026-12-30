@@ -1,16 +1,17 @@
-# Build stage
-FROM golang:1.26-bookworm AS builder
-WORKDIR /app
+# The backend image, for Render (render.yaml). One image, two services: the REST
+# API (the default command) and the push worker, which runs `notify-worker`.
+FROM golang:1.26.12-bookworm AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o confnotifier ./cmd/confnotifier
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /confnotifier ./cmd/confnotifier
 
-# Final image
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
-COPY --from=builder /app/confnotifier .
+COPY --from=builder /confnotifier .
+ENV PORT=8080
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["/app/confnotifier", "healthcheck"]
-USER nonroot
-ENTRYPOINT ["/app/confnotifier"]
-CMD ["api"]
+CMD ["/app/confnotifier", "api"]

@@ -1,6 +1,6 @@
 // probe_extractor.go — an Extractor backed by the discovery TieredProbe.
 //
-// The plain HTTPExtractor does a single GET, which fails on the university
+// A single plain GET fails on the university
 // sites the scraper exists to cover: private/self-signed certs (kuet, mist,
 // bsmmu) and Cloudflare-protected pages. The TieredProbe escalates through
 // insecure-TLS HTTP tiers and headless Chrome, so extraction uses it to reach
@@ -54,7 +54,7 @@ func (e *ProbeExtractor) Extract(ctx context.Context, url string) (string, error
 	return body, nil
 }
 
-// ExtractConferences runs the LLM over page text (shared with HTTPExtractor).
+// ExtractConferences runs the LLM over page text.
 func (e *ProbeExtractor) ExtractConferences(ctx context.Context, pageText, sourceURL string, previousDeadlines map[string]any, now time.Time, client *extract.Client) (extract.ExtractResult, error) {
 	return extract.ExtractConferences(ctx, pageText, sourceURL, previousDeadlines, now, client)
 }

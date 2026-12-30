@@ -99,23 +99,3 @@ func ResetBaseline(ctx context.Context, p *store.Pool, domain string) error {
 		domain)
 	return err
 }
-
-// LastAlerted returns when the domain was last alerted, or the zero time.
-func LastAlerted(ctx context.Context, p *store.Pool, domain string) (time.Time, error) {
-	var lastAt *time.Time
-	err := p.QueryRow(ctx,
-		`SELECT last_alerted_at FROM domain_stats WHERE domain = $1`, domain).Scan(&lastAt)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if lastAt == nil {
-		return time.Time{}, nil
-	}
-	return lastAt.UTC(), nil
-}
-
-// MarkAlerted stamps the alert time so the alert is throttled.
-func MarkAlerted(ctx context.Context, p *store.Pool, domain string) error {
-	_, err := p.Exec(ctx, `UPDATE domain_stats SET last_alerted_at = NOW() WHERE domain = $1`, domain)
-	return err
-}

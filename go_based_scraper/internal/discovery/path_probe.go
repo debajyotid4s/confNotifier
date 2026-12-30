@@ -52,7 +52,7 @@ func handlePathProbe(ctx context.Context, s Source, d *Discovery, state *SourceS
 	primaryHitNewest := false
 	for _, year := range years {
 		url := expandPath(base, primary, year)
-		if _, err := probe.verified(ctx, url, year, year-interval); err == nil {
+		if err := probe.verified(ctx, url, year, year-interval); err == nil {
 			confirm(year, primary, url)
 			primaryHitNewest = (year == years[0])
 			break
@@ -75,7 +75,7 @@ func handlePathProbe(ctx context.Context, s Source, d *Discovery, state *SourceS
 			if !d.isNewEdition(url, year) {
 				continue
 			}
-			if _, err := probe.verified(ctx, url, year, year-interval); err == nil {
+			if err := probe.verified(ctx, url, year, year-interval); err == nil {
 				confirm(year, pattern, url)
 				break
 			}
@@ -107,7 +107,7 @@ func handlePathProbe(ctx context.Context, s Source, d *Discovery, state *SourceS
 			if confirmedYears[year] {
 				continue
 			}
-			if _, err := probe.verified(ctx, base, year, year-interval); err == nil {
+			if err := probe.verified(ctx, base, year, year-interval); err == nil {
 				confirm(year, "", base)
 				break
 			}
@@ -135,8 +135,8 @@ func discoverYearLinks(ctx context.Context, probe *TieredProbe, base string, yea
 	if base == "" {
 		return ""
 	}
-	body, err := probe.raw(ctx, base)
-	if err != nil || body == "" {
+	body := probe.Raw(ctx, base)
+	if body == "" {
 		return ""
 	}
 	seen := 0

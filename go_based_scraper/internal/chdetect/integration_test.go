@@ -108,31 +108,6 @@ func TestMarkClassifiedAndResetBaseline(t *testing.T) {
 	}
 }
 
-func TestAlertThrottle(t *testing.T) {
-	ctx := context.Background()
-	p := newPool(t)
-	now := time.Now().UTC()
-
-	seed(t, p, "chdetect.test.alert", 5, 2, nil)
-	last, err := LastAlerted(ctx, p, "chdetect.test.alert")
-	if err != nil {
-		t.Fatalf("LastAlerted: %v", err)
-	}
-	if !last.IsZero() {
-		t.Error("a fresh domain must have no alert time")
-	}
-	if err := MarkAlerted(ctx, p, "chdetect.test.alert"); err != nil {
-		t.Fatalf("MarkAlerted: %v", err)
-	}
-	last, err = LastAlerted(ctx, p, "chdetect.test.alert")
-	if err != nil || last.IsZero() {
-		t.Fatalf("alert time not recorded: %v", err)
-	}
-	if now.Sub(last) > time.Minute {
-		t.Error("alert time is not now")
-	}
-}
-
 func TestPrevLinksFiltersByHost(t *testing.T) {
 	ctx := context.Background()
 	p := newPool(t)

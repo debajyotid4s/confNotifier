@@ -57,12 +57,3 @@ func NewPool(ctx context.Context) (*Pool, error) {
 	}
 	return nil, fmt.Errorf("db unavailable after 3 attempts")
 }
-
-// StatementTimeout returns the per-request statement timeout in milliseconds.
-func StatementTimeout() string {
-	v := os.Getenv("DB_STATEMENT_TIMEOUT_MS")
-	if v == "" {
-		return fmt.Sprintf("%d", stmtTimeoutMs)
-	}
-	return v
-}

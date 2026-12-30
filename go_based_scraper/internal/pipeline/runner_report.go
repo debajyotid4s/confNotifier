@@ -27,11 +27,10 @@ func firstErr(a, b error) error {
 
 // logSummary prints the end-of-run report: totals, dry-run would-send count,
 // quota state, the seen_links status tally and the scraper_runs outcome.
-func (r *Runner) logSummary(found, inserted, updated, merged, tba, notifications, skipped, failed int, runErr error) {
+func (r *Runner) logSummary(found, inserted, updated, merged, tba, skipped, failed int, runErr error) {
 	r.logger.Printf("=== run complete ===")
 	r.logger.Printf("  processed : %d candidate(s)", found)
 	r.logger.Printf("  saved     : %d new, %d updated, %d merged, %d tba", inserted, updated, merged, tba)
-	r.logger.Printf("  notified  : %d telegram post(s)", notifications)
 	r.logger.Printf("  skipped   : %d (not conference / stale / duplicate / past / low conf)", skipped)
 	r.logger.Printf("  failed    : %d (extraction / save / validation, retryable)", failed)
 	if n := r.statusTotals["failed_transient"]; n > 0 {

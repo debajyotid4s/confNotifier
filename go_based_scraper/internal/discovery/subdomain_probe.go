@@ -39,7 +39,7 @@ func handleSubdomainProbe(ctx context.Context, s Source, d *Discovery, state *So
 		if !resolves(url) {
 			return false
 		}
-		_, err := probe.verified(ctx, url, year, year-interval)
+		err := probe.verified(ctx, url, year, year-interval)
 		return err == nil
 	}
 
@@ -74,7 +74,7 @@ func handleSubdomainProbe(ctx context.Context, s Source, d *Discovery, state *So
 			if confirmedYears[year] {
 				continue
 			}
-			if _, err := probe.verified(ctx, bare, year, year-interval); err == nil {
+			if err := probe.verified(ctx, bare, year, year-interval); err == nil {
 				confirm(year, bare)
 				break
 			}

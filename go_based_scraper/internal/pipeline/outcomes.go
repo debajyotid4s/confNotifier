@@ -38,44 +38,6 @@ const (
 	WouldExtract
 )
 
-// String renders the outcome name (matches the Python enum member names).
-func (o Outcome) String() string {
-	switch o {
-	case AlreadyDecided:
-		return "ALREADY_DECIDED"
-	case DuplicateURL:
-		return "DUPLICATE_URL"
-	case DuplicateEdition:
-		return "DUPLICATE_EDITION"
-	case StaleURL:
-		return "STALE_URL"
-	case NotConference:
-		return "NOT_CONFERENCE"
-	case LowConfidence:
-		return "LOW_CONFIDENCE"
-	case PastConference:
-		return "PAST_CONFERENCE"
-	case InvalidPermanent:
-		return "INVALID_PERMANENT"
-	case Saved:
-		return "SAVED"
-	case Updated:
-		return "UPDATED"
-	case FailedExtraction:
-		return "FAILED_EXTRACTION"
-	case FailedSave:
-		return "FAILED_SAVE"
-	case FailedValidation:
-		return "FAILED_VALIDATION"
-	case WouldExtract:
-		return "WOULD_EXTRACT"
-	}
-	return "UNKNOWN"
-}
-
-// notifyWindowDays is how far ahead a saved conference is announced.
-const notifyWindowDays = 30
-
 // statusFlushEvery is how many statuses the writer buffers before flushing.
 const statusFlushEvery = 50
 

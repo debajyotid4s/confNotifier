@@ -18,10 +18,6 @@ func (s poolStore) StoredSubmissionDeadlines(ctx context.Context, website string
 	return store.StoredSubmissionDeadlines(ctx, s.p, website, existingID)
 }
 
-func (s poolStore) MarkNotified(ctx context.Context, confID int) error {
-	return store.MarkNotified(ctx, s.p, confID)
-}
-
 func (s poolStore) IncrementRetry(ctx context.Context, url string) error {
 	return store.IncrementRetry(ctx, s.p, url)
 }

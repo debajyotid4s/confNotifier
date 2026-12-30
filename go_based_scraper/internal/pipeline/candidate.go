@@ -25,12 +25,11 @@ type Extractor interface {
 type Store interface {
 	SaveConference(ctx context.Context, result map[string]any, existingID int) (*store.SaveConferenceResult, error)
 	StoredSubmissionDeadlines(ctx context.Context, website string, existingID int) (map[string]any, error)
-	MarkNotified(ctx context.Context, confID int) error
 	IncrementRetry(ctx context.Context, url string) error
 }
 
 // CandidateProcessor runs one candidate through precheck -> extract ->
-// validate -> save -> notify, returning the outcome (scraper/pipeline/runner/
+// validate -> save, returning the outcome (scraper/pipeline/runner/
 // candidate.py::_process_candidate).
 type CandidateProcessor struct {
 	store     Store
@@ -41,26 +40,19 @@ type CandidateProcessor struct {
 	extract   Extractor
 	nowf      func() time.Time
 	stats     *RunStats
-	notifier  Notifier
 	logger    *log.Logger
 	dryRun    bool
 	filtered  map[string]int // precheck rejections, by reason
 }
 
 // SetDryRun toggles dry-run mode. When true, no DB writes (SaveConference,
-// MarkNotified, IncrementRetry) and no Telegram notifications happen; the
-// processor still runs discovery/extraction/validation and reports what it
+// IncrementRetry) happen; the processor still runs discovery/extraction/validation and reports what it
 // *would* save, so a dry run validates the pipeline without touching prod.
 func (cp *CandidateProcessor) SetDryRun(v bool) { cp.dryRun = v }
 
-// Notifier announces a saved conference to the channel.
-type Notifier interface {
-	Notify(ctx context.Context, conf map[string]any) (bool, error)
-}
-
 // NewCandidateProcessor builds a processor. now defaults to time.Now.
 func NewCandidateProcessor(st Store, index *store.ConferenceIndex, terminal []string,
-	retryable []string, client *extract.Client, ext Extractor, stats *RunStats, nf Notifier, logger *log.Logger) *CandidateProcessor {
+	retryable []string, client *extract.Client, ext Extractor, stats *RunStats, logger *log.Logger) *CandidateProcessor {
 	term := make(map[string]bool, len(terminal))
 	for _, u := range terminal {
 		term[conf.CanonicalURL(u)] = true
@@ -77,7 +69,7 @@ func NewCandidateProcessor(st Store, index *store.ConferenceIndex, terminal []st
 	}
 	return &CandidateProcessor{
 		store: st, index: index, terminal: term, retryable: retry, client: client,
-		extract: ext, stats: stats, notifier: nf, logger: logger,
+		extract: ext, stats: stats, logger: logger,
 		filtered: map[string]int{},
 	}
 }
@@ -171,8 +163,8 @@ func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, 
 	// Stored deadlines for validation.
 	stored := cp.storedDeadlines(ctx, reported, existingID)
 	verdict := conf.ValidateExtraction(result, stored, cp.now())
-	// A conference found after its deadline but before it starts is saved without
-	// an announcement: extensions are common, and only a saved conference gets
+	// A conference found after its deadline but before it starts is still
+	// saved: extensions are common, and only a saved conference gets
 	// the recheck. (MediCon 2027 was found six days late and lost for good.)
 	foundLate := verdict.Reason == conf.ReasonDeadlinesPast &&
 		conf.CoerceDate(result["date_start"]).After(cp.now())
@@ -184,7 +176,7 @@ func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, 
 		cp.logger.Printf("%s at %s — retry next run", verdict.Reason, url)
 		return url, FailedValidation
 	}
-	return cp.saveAndNotify(ctx, url, result, existingID)
+	return cp.save(ctx, url, result, existingID)
 }
 
 func asString(v any) string {

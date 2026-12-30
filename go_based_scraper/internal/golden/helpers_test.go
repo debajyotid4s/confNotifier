@@ -1,8 +1,8 @@
 // Differential tests: the Go domain layer must produce the same answers as the
 // Python scraper on the same inputs.
 //
-// The golden files are generated from the real Python functions by
-// tools/golden/export_parity.py. When a difference is intentional (a Python
+// The golden files were recorded from the real Python functions before they were
+// retired. When a difference is intentional (a Python
 // bug fixed in Go), it is listed in divergences.go with a reason — silent
 // differences are not allowed.
 package golden
@@ -25,7 +25,7 @@ func testdataDir(t *testing.T) string {
 	}
 	dir := filepath.Join(filepath.Dir(this), "..", "..", "testdata", "golden")
 	if _, err := os.Stat(dir); err != nil {
-		t.Skipf("golden files not generated: run tools/golden/export_parity.py: %v", err)
+		t.Fatalf("golden files: %v", err)
 	}
 	return dir
 }

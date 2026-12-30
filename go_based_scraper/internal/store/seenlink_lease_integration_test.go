@@ -60,12 +60,6 @@ func TestClaimProcessingAtomicAndTerminalGuard(t *testing.T) {
 	if err := MarkURLStatus(ctx, p, url, "extracted"); err != nil {
 		t.Fatalf("mark terminal: %v", err)
 	}
-	if held, err := LeaseHeld(ctx, p, url); err != nil {
-		t.Fatalf("lease held: %v", err)
-	} else if held {
-		t.Error("a terminal row must not hold a lease")
-	}
-
 	ok, err = ClaimProcessing(ctx, p, url, "run-3")
 	if err != nil {
 		t.Fatalf("claim 3: %v", err)

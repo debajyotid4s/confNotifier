@@ -86,11 +86,6 @@ func (p *TieredProbe) fetchAll(ctx context.Context, url string) string {
 	return ""
 }
 
-// raw returns the best body across tiers for a URL, cached.
-func (p *TieredProbe) raw(ctx context.Context, url string) (string, error) {
-	return p.fetchAll(ctx, url), nil
-}
-
 // Raw returns the best rendered body across all tiers for a URL (HTTP then
 // Chrome), or "" when no tier yields content. Exported so the extraction path
 // can reuse the same transport resilience as discovery.
@@ -141,16 +136,16 @@ func (p *TieredProbe) FetchForExtraction(ctx context.Context, url string) (strin
 
 // verified returns the first body that shows year. It errors when none does, so
 // a missing page or an older edition never counts as confirmed.
-func (p *TieredProbe) verified(ctx context.Context, url string, year, prev int) (string, error) {
+func (p *TieredProbe) verified(ctx context.Context, url string, year, prev int) error {
 	if p.fetchAll(ctx, url) == "" {
-		return "", errYearNotShown
+		return errYearNotShown
 	}
 	shows := func(body string) bool {
 		return body != "" && (!p.verify || verifyYearIsCurrent(body, year, prev) && !titledForOtherYear(body, year))
 	}
 	for _, body := range p.cache[url] {
 		if shows(body) {
-			return body, nil
+			return nil
 		}
 	}
 	// A body that is only a JS or challenge shell says nothing about the year,
@@ -159,10 +154,10 @@ func (p *TieredProbe) verified(ctx context.Context, url string, year, prev int) 
 		rendered, _ := p.browser.fetch(ctx, url)
 		p.cache[url] = append(b, rendered)
 		if shows(rendered) {
-			return rendered, nil
+			return nil
 		}
 	}
-	return "", errYearNotShown
+	return errYearNotShown
 }
 
 var yearRe = regexp.MustCompile(`20\d\d`)

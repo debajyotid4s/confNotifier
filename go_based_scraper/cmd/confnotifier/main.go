@@ -1,82 +1,95 @@
-// ConfNotifier — Go-based scraper and backend API.
-//
-// Usage:
-//
-//	confnotifier <subcommand> [arguments]
-//
-// Subcommands:
-//
-//	api                          Start the HTTP API server
-//	scrape [--dry-run]           Run the scraper pipeline
-//	verify                       Run deadline verification only
-//	remind                       Send daily reminders
-//	notify-worker                Run the durable outbox delivery worker
-//	healthcheck                  One-shot probe of the running API /health
-//
-// Scheduled digests and bookmark alerts are served by the API's /internal/*
-// routes (X-Notify-Secret), exactly as the Python scheduler drives them; there
-// is no separate `notify` subcommand.
+// ConfNotifier: conference scraper, deadline verifier, Telegram digest and API.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"slices"
 
 	"confnotifier/internal/api"
 	"confnotifier/internal/config"
 	"confnotifier/internal/store"
 )
 
-func main() {
-	if len(os.Args) < 2 {
-		printUsage()
-		os.Exit(1)
-	}
+const usage = `Usage: confnotifier <command>
 
-	// Load local .env if present (development convenience; not required in prod).
+Commands:
+  scrape [--dry-run]   Find and save new conferences (dry run: writes nothing, no AI calls)
+  verify               Recheck saved conferences and post changed deadlines
+  remind               Post the daily "UPCOMING DEADLINES" digest to Telegram
+  api                  Start the HTTP API server
+  notify-worker        Deliver the app's queued push notifications
+  healthcheck          Probe the running API once
+`
+
+func main() {
+	// Local convenience; deployments set real environment variables.
 	loadDotEnv()
 
-	switch os.Args[1] {
-	case "healthcheck":
-		runHealthcheck()
-	case "api":
-		runAPI()
+	command := ""
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+	ctx := context.Background()
+	var err error
+	switch command {
 	case "scrape":
-		if err := runScrape(); err != nil {
-			log.Printf("scrape: %v", err)
-			os.Exit(1)
-		}
+		err = runScrape(ctx, slices.Contains(os.Args[2:], "--dry-run"))
 	case "verify":
-		runVerify()
+		err = runVerify(ctx)
 	case "remind":
-		runRemind()
+		err = runRemind(ctx)
+	case "api":
+		err = runAPI(ctx)
 	case "notify-worker":
-		runNotifyWorker()
+		err = runNotifyWorker(ctx)
+	case "healthcheck":
+		err = runHealthcheck(ctx)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown subcommand: %s\n", os.Args[1])
-		printUsage()
+		fmt.Fprint(os.Stderr, usage)
 		os.Exit(1)
+	}
+	if err != nil {
+		log.Fatalf("%s: %v", command, err)
 	}
 }
 
-// runAPI starts the HTTP API server. It is kept in main.go alongside the
-// dispatch table so the CLI entry point stays in one place; the subcommand
-// bodies live in healthcheck.go, scrape.go and jobs.go.
-func runAPI() {
-	cfg, err := config.LoadAPIConfig()
-	if err != nil {
-		log.Fatalf("config error: %v", err)
+func runAPI(ctx context.Context) error {
+	if err := config.Require("DATABASE_URL", "JWT_SECRET", "NOTIFY_SECRET", "PORT"); err != nil {
+		return err
 	}
-	ctx := context.Background()
 	p, err := store.NewPool(ctx)
 	if err != nil {
-		log.Fatalf("db pool: %v", err)
+		return err
 	}
-	log.Printf("API starting on :%s", cfg.Port)
-	srv := api.NewServer(p)
-	if err := srv.Start(); err != nil {
-		log.Fatalf("server error: %v", err)
+	log.Printf("API starting on :%s", os.Getenv("PORT"))
+	return api.NewServer(p).Start()
+}
+
+// errBusy means another instance is already running the job.
+var errBusy = errors.New("another instance is running")
+
+// withLease runs job while holding its single-instance lease in the database,
+// refreshed until the job ends so that a long run never loses it.
+func withLease(ctx context.Context, p *store.Pool, name string, job func(context.Context) error) error {
+	holder := store.JobHolderToken()
+	acquired, err := store.AcquireJobLease(ctx, p, name, holder)
+	if err != nil {
+		return err
 	}
+	if !acquired {
+		return errBusy
+	}
+	defer func() {
+		if err := store.ReleaseJobLease(context.WithoutCancel(ctx), p, name, holder); err != nil {
+			log.Printf("%v", err)
+		}
+	}()
+	refreshCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go refreshLease(refreshCtx, p, name, holder)
+	return job(ctx)
 }

@@ -80,22 +80,15 @@ func (v *Verifier) Run(ctx context.Context) (int, error) {
 			fmt.Printf("deadline_verification: error processing %s: %v\n", weekly[i].Website, err)
 		}
 	}
-	if tracked == 0 && len(rows) > 0 {
-		// Every page or the model failed: leave it unstamped, so the next run tries
-		// again instead of waiting out the interval.
-		fmt.Printf("deadline_verification: none of %d conference(s) could be checked, trying again next run\n", len(rows))
-		return sent, nil
-	}
 	fmt.Printf("deadline_verification: checked %d of %d tracked conference(s), %d in the weekly check\n", tracked, len(rows), len(weekly))
-	_ = store.MarkVerificationDone(ctx, v.pool)
 	return sent, nil
 }
 
 func (v *Verifier) now() time.Time { return v.nowf() }
 
 // processRow opens one conference and stores what its page says now. A moved deadline
-// is announced while it is open. A first deadline is only saved: the announcement of
-// a new conference and the daily digest pick it up.
+// is announced while it is open. A first deadline is only saved: the daily
+// digest shows it.
 func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (int, error) {
 	stored := storedMap(row)
 	result, usedURL, err := v.reExtract(ctx, row, stored)

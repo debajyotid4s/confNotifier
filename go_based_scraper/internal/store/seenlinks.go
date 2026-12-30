@@ -46,21 +46,6 @@ func LoadPendingURLs(ctx context.Context, p *Pool) ([]string, error) {
 	return urls, nil
 }
 
-// IsURLProcessed returns true when the URL reached a terminal status.
-func IsURLProcessed(ctx context.Context, p *Pool, url string) (bool, error) {
-	var status string
-	err := p.QueryRow(ctx, "SELECT status FROM seen_links WHERE url = $1", url).Scan(&status)
-	if err != nil {
-		return false, fmt.Errorf("check url: %w", err)
-	}
-	for _, ts := range TerminalStatuses {
-		if status == ts {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // MarkURLStatus moves a URL to a status, inserting if needed.
 func MarkURLStatus(ctx context.Context, p *Pool, url, status string) error {
 	terms := sqlTerms(TerminalStatuses)

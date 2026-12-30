@@ -1,6 +1,6 @@
 # Render blueprint for the Call4Paper Go backend (the Python API is retired).
 #
-# Two services share the binary built from go_based_scraper/:
+# Two services share one image, go_based_scraper/Dockerfile.api:
 #   - confnotifier          REST API (web service; binds the injected $PORT)
 #   - confnotifier-worker   durable outbox delivery worker (FCM pushes:
 #                           bookmark alerts + morning/evening digests are
@@ -35,9 +35,10 @@ services:
     name: confnotifier-worker
     runtime: docker
     rootDir: go_based_scraper
-    dockerfilePath: ./Dockerfile.worker
+    dockerfilePath: ./Dockerfile.api
+    dockerCommand: /app/confnotifier notify-worker
     region: singapore
-    plan: free
+    plan: starter # paid: Render has no free plan for background workers
     envVars:
       - key: DATABASE_URL # Neon connection string (prompted)
         sync: false

@@ -54,12 +54,12 @@ func bookmarkTargets(ctx context.Context, p *store.Pool) ([]bookmarkTargetRow, e
 
 // handleNotifyBookmarks pushes deadline alerts for bookmarked conferences.
 func (s *Server) handleNotifyBookmarks(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.doNotifyBookmarks(r.Context(), r))
+	writeJSON(w, http.StatusOK, s.doNotifyBookmarks(r.Context()))
 }
 
 // doNotifyBookmarks computes and sends bookmark alerts, returning the result
 // map. It is also called by notify-daily, so it never writes the response.
-func (s *Server) doNotifyBookmarks(ctx context.Context, r *http.Request) map[string]any {
+func (s *Server) doNotifyBookmarks(ctx context.Context) map[string]any {
 	marker := "notify:bookmarks:" + nowDate()
 	if markers.already(marker, time.Duration(daySeconds)*time.Second) {
 		return map[string]any{"ok": true, "targets": 0, "sent": 0, "logged": 0, "message": "Already sent today"}

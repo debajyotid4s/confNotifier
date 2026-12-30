@@ -66,7 +66,7 @@ func TestHandleSubdomainProbeSeededPrefixProof(t *testing.T) {
 		t.Fatalf("control unexpectedly has cse seeded")
 	}
 
-	d := NewDiscovery(nil)
+	d := NewDiscoveryVisited(nil)
 	probe := makeRouteProbe(body)
 
 	// Seeded source MUST claim the new subdomain edition.
@@ -75,19 +75,19 @@ func TestHandleSubdomainProbeSeededPrefixProof(t *testing.T) {
 		t.Fatalf("seeded subdomain_probe did not confirm the new edition")
 	}
 	found := false
-	for _, r := range d.Rows() {
-		if strings.Contains(r[0], "cse") && strings.Contains(r[0], "2028") {
+	for _, r := range d.candidates {
+		if strings.Contains(r, "cse") && strings.Contains(r, "2028") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("seeded source claimed rows %v do not include a cse/2028 subdomain", d.Rows())
+		t.Errorf("seeded source claimed %v do not include a cse/2028 subdomain", d.candidates)
 	}
 
 	// Control source MUST NOT claim anything (cse not in its prefix loop).
-	dctrl := NewDiscovery(nil)
+	dctrl := NewDiscoveryVisited(nil)
 	confirmedC := handleSubdomainProbe(context.Background(), ctrl, dctrl, &SourceState{}, probe)
 	if confirmedC {
-		t.Errorf("control subdomain_probe confirmed an edition it never probed: %v", dctrl.Rows())
+		t.Errorf("control subdomain_probe confirmed an edition it never probed: %v", dctrl.candidates)
 	}
 }

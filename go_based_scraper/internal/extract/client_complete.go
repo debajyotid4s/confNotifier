@@ -34,7 +34,7 @@ func (c *Client) Complete(ctx context.Context, systemPrompt, userContent, schema
 		}
 		key := slot.key
 		payload := chatRequest{
-			Model:       c.modelOrConst(),
+			Model:       Model,
 			Temperature: Temperature,
 			MaxTokens:   c.maxTokens,
 			Messages: []chatMessage{

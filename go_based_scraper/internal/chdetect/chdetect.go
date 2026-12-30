@@ -19,11 +19,6 @@ type Triager interface {
 	Complete(ctx context.Context, systemPrompt, userContent, schemaJSON string) (map[string]any, error)
 }
 
-// Sender posts a plain Telegram message.
-type Sender interface {
-	SendPlain(ctx context.Context, text string) (int, error)
-}
-
 // Observed is what discovery saw for one domain this run.
 type Observed struct {
 	Found    int
@@ -34,10 +29,10 @@ type Observed struct {
 //
 // flagged maps domain to its baseline link count. It records the verdict for
 // each triaged domain, re-queues any links the model recovered, re-baselines a
-// domain that is merely between editions, and alerts once for a confirmed
-// structure change. Mirrors scraper/change_detector/runner.py::run_detection_batch.
+// domain that is merely between editions. Verdicts go to the run log only: the
+// Telegram channel is for subscribers. Mirrors scraper/change_detector/runner.py::run_detection_batch.
 func Run(ctx context.Context, p *store.Pool, flagged map[string]int,
-	observed map[string]Observed, t Triager, sender Sender, now time.Time, logger *log.Logger) {
+	observed map[string]Observed, t Triager, now time.Time, logger *log.Logger) {
 
 	if logger == nil {
 		logger = log.Default()
@@ -78,13 +73,13 @@ func Run(ctx context.Context, p *store.Pool, flagged map[string]int,
 				MaxClassificationsPerRun, len(ordered)-MaxClassificationsPerRun)
 			break
 		}
-		triageOne(ctx, p, domain, flagged[domain], observed[domain], t, sender, now, logger)
+		triageOne(ctx, p, domain, observed[domain], t, logger)
 	}
 }
 
 // triageOne classifies one domain and acts on the verdict.
-func triageOne(ctx context.Context, p *store.Pool, domain string, baseline int,
-	obs Observed, t Triager, sender Sender, now time.Time, logger *log.Logger) {
+func triageOne(ctx context.Context, p *store.Pool, domain string,
+	obs Observed, t Triager, logger *log.Logger) {
 
 	verdict, err := classify(ctx, t, domain, obs.PageText, PrevLinks(ctx, p, domain, maxPrevLinks))
 	if err != nil || verdict == nil {
@@ -106,9 +101,7 @@ func triageOne(ctx context.Context, p *store.Pool, domain string, baseline int,
 			logger.Printf("change_detector: %s — no new edition, re-baselined", domain)
 		}
 	case "blocked", "down":
-		logger.Printf("change_detector: %s — %s (no alert, retry next run)", domain, verdict.Verdict)
-	default:
-		alertIfDue(ctx, p, domain, baseline, *verdict, sender, now, logger)
+		logger.Printf("change_detector: %s — %s (retry next run)", domain, verdict.Verdict)
 	}
 }
 

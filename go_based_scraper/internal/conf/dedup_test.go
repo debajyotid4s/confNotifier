@@ -27,15 +27,3 @@ func TestCanonicalURL(t *testing.T) {
 		}
 	}
 }
-
-func TestSameURL(t *testing.T) {
-	if !SameURL("http://www.X.org/home/", "https://x.org") {
-		t.Error("SameURL: expected true for equivalent URLs")
-	}
-	if SameURL("https://x.org/a", "https://x.org/b") {
-		t.Error("SameURL: expected false for different paths")
-	}
-	if SameURL("", "https://x.org") {
-		t.Error("SameURL: expected false for empty input")
-	}
-}

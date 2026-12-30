@@ -1,104 +1,43 @@
 package config
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
-func TestLoad_apiDoesNotNeedLLMCreds(t *testing.T) {
-	// The API process must start without scraper-only LLM credentials.
+func TestRequireNamesEveryMissingVariable(t *testing.T) {
+	t.Setenv("CFG_SET", "x")
+	t.Setenv("CFG_EMPTY", "")
+	t.Setenv("CFG_BLANK", "  ")
+	if err := Require("CFG_SET"); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+	err := Require("CFG_SET", "CFG_EMPTY", "CFG_BLANK")
+	if err == nil || strings.Contains(err.Error(), "CFG_SET") ||
+		!strings.Contains(err.Error(), "CFG_EMPTY") || !strings.Contains(err.Error(), "CFG_BLANK") {
+		t.Errorf("error = %v, want CFG_EMPTY and CFG_BLANK only", err)
+	}
+}
+
+// The scraper must start without the API's secrets, and skip unset spare keys.
+func TestLoadScraper(t *testing.T) {
+	for _, name := range []string{"JWT_SECRET", "NOTIFY_SECRET", "PORT", "OPENAI_API_KEY_2"} {
+		t.Setenv(name, "")
+	}
 	t.Setenv("DATABASE_URL", "postgres://x")
-	t.Setenv("JWT_SECRET", "jwt")
-	t.Setenv("NOTIFY_SECRET", "notify")
-	t.Setenv("PORT", "8080")
-
-	c, err := LoadAPIConfig()
+	t.Setenv("OPENAI_BASE_URL", "https://llm.example/v1")
+	t.Setenv("OPENAI_API_KEY", " key1 ")
+	t.Setenv("OPENAI_API_KEY_3", "key3")
+	c, err := LoadScraper()
 	if err != nil {
-		t.Fatalf("LoadAPIConfig failed without OPENAI_*: %v", err)
+		t.Fatal(err)
 	}
-	if c.Port != "8080" {
-		t.Errorf("Port = %q, want %q", c.Port, "8080")
+	if !slices.Equal(c.OpenAIKeys, []string{"key1", "key3"}) || c.OpenAIBaseURL != "https://llm.example/v1" {
+		t.Errorf("got %+v", c)
 	}
-}
-
-func TestLoad_apiStillRequiresItsOwnVars(t *testing.T) {
-	// API config still enforces its own required variables.
-	t.Setenv("DATABASE_URL", "postgres://x")
-	t.Setenv("JWT_SECRET", "jwt")
-	t.Setenv("NOTIFY_SECRET", "notify")
-
-	_, err := LoadAPIConfig()
-	if err == nil {
-		t.Fatal("expected error for missing PORT")
-	}
-	if got := err.Error(); !containsStr(got, "PORT") {
-		t.Errorf("error = %q, want to contain PORT", got)
-	}
-}
-
-func TestLoad_stillRequiresLLMCreds(t *testing.T) {
-	// The full loader is unchanged: it still requires OPENAI_* (scraper/verify).
-	t.Setenv("DATABASE_URL", "postgres://x")
-	t.Setenv("NOTIFY_SECRET", "notify")
-	t.Setenv("JWT_SECRET", "jwt")
-	t.Setenv("PORT", "8080")
-
-	_, err := Load()
-	if err == nil {
-		t.Fatal("expected error for missing OPENAI_API_KEY")
-	}
-	if got := err.Error(); !containsStr(got, "OPENAI_API_KEY") {
-		t.Errorf("error = %q, want to contain OPENAI_API_KEY", got)
-	}
-}
-
-func TestLoad_allPresent(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://x")
-	t.Setenv("OPENAI_API_KEY", "key1")
-	t.Setenv("OPENAI_BASE_URL", "key2")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "bot")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "bot")
-	t.Setenv("NOTIFY_SECRET", "notify")
-	t.Setenv("JWT_SECRET", "jwt")
-	t.Setenv("PORT", "8080")
-
-	c, err := Load()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if c.Port != "8080" {
-		t.Errorf("Port = %q, want %q", c.Port, "8080")
-	}
-}
-
-func TestLoad_missingOne(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://x")
-	t.Setenv("OPENAI_API_KEY", "key1")
-	t.Setenv("OPENAI_BASE_URL", "key2")
-	t.Setenv("NOTIFY_SECRET", "notify")
-	t.Setenv("PORT", "8080")
-
-	_, err := Load()
-	if err == nil {
-		t.Fatal("expected error for missing JWT_SECRET")
-	}
-	if got := err.Error(); !containsStr(got, "JWT_SECRET") {
-		t.Errorf("error = %q, want to contain JWT_SECRET", got)
-	}
-}
-
-func TestLoad_portWhitespace(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://x")
-	t.Setenv("OPENAI_API_KEY", "key1")
-	t.Setenv("OPENAI_BASE_URL", "key2")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "bot")
-	t.Setenv("TELEGRAM_BOT_TOKEN", "bot")
-	t.Setenv("NOTIFY_SECRET", "notify")
-	t.Setenv("JWT_SECRET", "jwt")
-	t.Setenv("PORT", "  ")
-
-	_, err := Load()
-	if err == nil {
-		t.Fatal("expected error for whitespace-only PORT")
-	}
-	if got := err.Error(); !containsStr(got, "PORT") {
-		t.Errorf("error = %q, want to contain PORT", got)
+	t.Setenv("OPENAI_API_KEY", "")
+	if _, err := LoadScraper(); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY") {
+		t.Errorf("error = %v, want OPENAI_API_KEY", err)
 	}
 }

@@ -22,21 +22,6 @@ func drainJobLeases(ctx context.Context, p *Pool) {
 	_, _ = p.Exec(ctx, "DELETE FROM job_leases")
 }
 
-// insertTestConference inserts (or replaces) a conference so deadline-change
-// rows have a valid FK target. Returns its id.
-func insertTestConference(t *testing.T, ctx context.Context, p *Pool, website string) int {
-	t.Helper()
-	_, _ = p.Exec(ctx, "DELETE FROM conferences WHERE website = $1", website)
-	var id int
-	err := p.QueryRow(ctx,
-		"INSERT INTO conferences (title, website, date_start) VALUES ($1, $2, $3) RETURNING id",
-		"Test Conf "+website, website, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)).Scan(&id)
-	if err != nil {
-		t.Fatalf("insert test conference: %v", err)
-	}
-	return id
-}
-
 // --- outbox ---
 
 // TestClaimOutboxAtomicSingleWinner: one queued row is claimed by exactly one
@@ -230,61 +215,6 @@ func TestDeliverSuccess(t *testing.T) {
 
 // --- deadline_change_history ---
 
-// TestDeadlineChangeRecordAndQuery: recorded moves are returned newest-first,
-// and a Since filter trims older entries.
-func TestDeadlineChangeRecordAndQuery(t *testing.T) {
-	ctx := context.Background()
-	p := testPool(t)
-	confID := insertTestConference(t, ctx, p, "https://example.com/dc-conf")
-	defer func() { _, _ = p.Exec(ctx, "DELETE FROM conferences WHERE id = $1", confID) }()
-
-	base := time.Date(2027, 5, 1, 12, 0, 0, 0, time.UTC)
-
-	if err := RecordDeadlineChange(ctx, p, DeadlineChange{
-		ConferenceID: confID, DeadlineType: "abstract",
-		OldDate: ptrTime(base), NewDate: ptrTime(base.Add(48 * time.Hour)),
-		OldLabel: sptr("Feb 01"), NewLabel: sptr("Feb 03"), DetectedBy: "verify_deadlines",
-	}); err != nil {
-		t.Fatalf("record 1: %v", err)
-	}
-	if err := RecordDeadlineChange(ctx, p, DeadlineChange{
-		ConferenceID: confID, DeadlineType: "full_paper",
-		NewDate: ptrTime(base.Add(96 * time.Hour)), DetectedBy: "scraper",
-	}); err != nil { // first-time discovery, no old date
-		t.Fatalf("record 2: %v", err)
-	}
-
-	all, err := DeadlineChangesSince(ctx, p, confID, nil)
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	if len(all) != 2 {
-		t.Fatalf("got %d changes, want 2", len(all))
-	}
-	if all[0].DeadlineType != "full_paper" {
-		t.Errorf("newest = %s, want full_paper (recorded last)", all[0].DeadlineType)
-	}
-	if all[1].OldDate == nil {
-		t.Error("the first-time discovery should have a nil OldDate")
-	}
-
-	// Backdate the first (abstract) record so the Since filter has a gap to
-	// trim: the abstract move is old, the full_paper move is current.
-	_, _ = p.Exec(ctx,
-		"UPDATE deadline_change_history SET detected_at = NOW() - interval '2 hours' "+
-			"WHERE conference_id = $1 AND deadline_type = 'abstract'", confID)
-
-	// A Since filter between the two records returns only the newer one.
-	since := time.Now().UTC().Add(-30 * time.Minute)
-	recent, err := DeadlineChangesSince(ctx, p, confID, &since)
-	if err != nil {
-		t.Fatalf("query since: %v", err)
-	}
-	if len(recent) != 1 || recent[0].DeadlineType != "full_paper" {
-		t.Errorf("since filter returned %d, want just full_paper", len(recent))
-	}
-}
-
 // --- job_leases ---
 
 // TestJobLeaseSingleInstance: one owner per job name; a second owner loses until
@@ -310,11 +240,6 @@ func TestJobLeaseSingleInstance(t *testing.T) {
 		t.Error("second acquire should lose (fresh holder)")
 	}
 
-	held, _ := JobLeaseHeld(ctx, p, "digest")
-	if !held {
-		t.Error("lease should be held")
-	}
-
 	if err := RefreshJobLease(ctx, p, "digest", "owner-a"); err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
@@ -330,48 +255,9 @@ func TestJobLeaseSingleInstance(t *testing.T) {
 	if err := ReleaseJobLease(ctx, p, "digest", "owner-a"); err != nil {
 		t.Fatalf("release: %v", err)
 	}
-	held, _ = JobLeaseHeld(ctx, p, "digest")
-	if held {
-		t.Error("lease should be free after release")
-	}
 	ok, err = AcquireJobLease(ctx, p, "digest", "owner-b")
 	if err != nil || !ok {
 		t.Fatalf("acquire after release: ok=%v err=%v", ok, err)
-	}
-}
-
-// TestReclaimStaleJobLeases: a lease whose expires_at has passed is reclaimed
-// (owner cleared) and becomes acquirable by anyone.
-func TestReclaimStaleJobLeases(t *testing.T) {
-	ctx := context.Background()
-	p := testPool(t)
-	drainJobLeases(ctx, p)
-	defer drainJobLeases(ctx, p)
-
-	if ok, err := AcquireJobLease(ctx, p, "verify", "owner-x"); err != nil || !ok {
-		t.Fatalf("acquire: ok=%v err=%v", ok, err)
-	}
-	// Backdate the expiry so the lease is stale.
-	_, _ = p.Exec(ctx,
-		"UPDATE job_leases SET expires_at = NOW() - interval '1 hour' WHERE job_name = $1", "verify")
-
-	reclaimed, err := ReclaimStaleJobLeases(ctx, p)
-	if err != nil {
-		t.Fatalf("reclaim: %v", err)
-	}
-	found := false
-	for _, n := range reclaimed {
-		if n == "verify" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("reclaimed = %v, want 'verify'", reclaimed)
-	}
-
-	ok, err := AcquireJobLease(ctx, p, "verify", "owner-y")
-	if err != nil || !ok {
-		t.Fatalf("acquire after reclaim: ok=%v err=%v", ok, err)
 	}
 }
 
@@ -530,6 +416,3 @@ func selectAttemptCounts(ctx context.Context, p *Pool, outboxID int64) []string 
 	}
 	return attempts
 }
-
-// ptrTime is a *time.Time helper for the audit-trail tests.
-func ptrTime(t time.Time) *time.Time { return &t }

@@ -27,7 +27,6 @@ type Runner struct {
 	client       *extract.Client
 	disc         *discovery.Discoverer
 	extract      Extractor
-	notifier     Notifier
 	stats        *RunStats
 	logger       *log.Logger
 	dryRun       bool
@@ -47,7 +46,6 @@ type RunResult struct {
 	Updated            int
 	Merged             int
 	TBA                int
-	Notifications      int
 	Skipped            int
 	Failed             int
 	ExtractionAttempts int
@@ -56,16 +54,16 @@ type RunResult struct {
 }
 
 // SetDryRun toggles dry-run mode for the whole run: no seen_links writes, no
-// conference saves, no Telegram posts. Discovery, extraction and validation
+// conference saves. Discovery, extraction and validation
 // still run, so a dry run validates the pipeline end-to-end without touching prod.
 func (r *Runner) SetDryRun(v bool) { r.dryRun = v }
 
 // NewRunner builds a Runner.
-func NewRunner(p *store.Pool, client *extract.Client, disc *discovery.Discoverer, extract Extractor, nf Notifier, logger *log.Logger) *Runner {
+func NewRunner(p *store.Pool, client *extract.Client, disc *discovery.Discoverer, extract Extractor, logger *log.Logger) *Runner {
 	if logger == nil {
 		logger = log.Default()
 	}
-	return &Runner{pool: p, client: client, disc: disc, extract: extract, notifier: nf, logger: logger}
+	return &Runner{pool: p, client: client, disc: disc, extract: extract, logger: logger}
 }
 
 // Run discovers candidates, extracts them, persists run history, and logs the summary.
@@ -131,7 +129,7 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 	}
 
 	processor := NewCandidateProcessor(newPoolStore(r.pool), index, terminal, retryURLs,
-		r.client, r.extract, r.stats, r.notifier, r.logger)
+		r.client, r.extract, r.stats, r.logger)
 	processor.SetDryRun(r.dryRun)
 	visited := 0
 	for _, u := range candidates {
@@ -156,17 +154,12 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 	}
 	loop.Run(ctx, candidates)
 
-	// Recover announcements that failed in an earlier run, and retire rows that
-	// already started. Runs after the loop so freshly saved conferences are
-	// covered too (sweepPending is a no-op in dry-run).
-	r.sweepPending(ctx)
-
 	if fc := processor.FilteredCounts(); len(fc) > 0 {
 		r.logger.Printf("  precheck  : %s", formatReasonCounts(fc))
 	}
 
-	found, inserted, updated, merged, tba, notifications, skipped, failed := r.stats.DetailedSummary()
-	r.logSummary(found, inserted, updated, merged, tba, notifications, skipped, failed, runErr)
+	found, inserted, updated, merged, tba, skipped, failed := r.stats.DetailedSummary()
+	r.logSummary(found, inserted, updated, merged, tba, skipped, failed, runErr)
 
 	result := RunResult{
 		Found:              found,
@@ -174,7 +167,6 @@ func (r *Runner) Run(ctx context.Context) RunResult {
 		Updated:            updated,
 		Merged:             merged,
 		TBA:                tba,
-		Notifications:      notifications,
 		Skipped:            skipped,
 		Failed:             failed,
 		ExtractionAttempts: r.stats.Counters().ExtractionAttempts,

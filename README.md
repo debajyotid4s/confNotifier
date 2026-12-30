@@ -45,7 +45,7 @@ A **three-component pipeline** that discovers, extracts, and distributes confere
 
 ### How Discovery Works
 
-The scraper runs **5× daily** via GitHub Actions. Candidate URLs come from two discovery runners — both driven by the single `config/sources.json` — and pass through one classifier (`go_based_scraper/internal/conf` patterns + `internal/pipeline` precheck):
+The scraper runs **4× daily** via GitHub Actions. Candidate URLs come from two discovery runners — both driven by the single `config/sources.json` — and pass through one classifier (`go_based_scraper/internal/conf` patterns + `internal/pipeline` precheck):
 
 1. **University Homepage Scanning** — scans the 72 `regular` university homepages for outbound links. A link is a candidate only when it carries a *positive* conference signal — an acronym-shaped host label (`icerie.sust.edu`), a known conference acronym, explicit CFP wording ("call for papers"), an event-word+year path (`/conference-2027/`) or acronym+year path (`/jicirsigc-2027`). Negative signals reject the rest: social/publisher hosts, admin path segments (`notice`, `gallery`, `admission`, …), archival wording ("past", "proceedings"), non-HTML assets, and any URL whose newest year is outside `[current−1, current+3]`. Every rejection is logged with its reason. Six homepages load at a time: plain HTTP first, then one shared headless Chrome. When a site refuses us, its latest public Internet Archive copy is read instead (up to a year old for homepages, 60 days for conference pages).
 
@@ -83,9 +83,9 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 
 ### How Notification Works
 
-- **Telegram channel** — new conferences with a deadline inside 30 days are posted with urgency formatting; deadline changes are posted as strikethrough updates (`~~Aug 15~~ → Sep 30 📝`).
+- **Telegram channel** — two kinds of post. One daily "UPCOMING DEADLINES" digest lists every submission deadline in the next 30 days, so a new conference appears there once its deadline is near. A separate "Deadline Updated" post goes out as soon as the verifier finds a moved deadline that is still open (`~~Sep 26~~ → Oct 25 📝`). The scraper itself never posts.
 - **Android push (FCM)** — per-user alerts for bookmarked conferences (`changed` / `urgent_24h` / `approaching`) flow through a durable outbox with a delivery worker: at-least-once delivery, retry with backoff, dead-letter on permanent failure; dead tokens reported by FCM are pruned automatically. Notification dedup is durable via `notification_log` / `delivery_attempts` in Postgres (no Redis — Postgres is the single source of truth).
-- **Deadline re-verification** — the guarded last step of every scrape (and the standalone `verify` subcommand): conferences with a deadline within 30 days either side of today are re-extracted, and validated deadline changes are applied; a change is announced only while the new deadline is still open. Conference dates and names are updated when a conference is postponed. Conferences that have not started and have no open deadline, or have one later than the conference itself, are opened once a week; backward moves are rejected unless they correct a previously misplaced value; an 8-hour interval guard prevents duplicate runs.
+- **Deadline re-verification** — its own workflow (`verify`), three times a day: conferences with a deadline within 30 days either side of today are re-extracted, and validated deadline changes are applied; a change is announced only while the new deadline is still open. Conference dates and names are updated when a conference is postponed. Conferences that have not started and have no open deadline, or have one later than the conference itself, are opened once a week; backward moves are rejected unless they correct a previously misplaced value.
 
 ### How the API Stays Fast
 
@@ -115,10 +115,10 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 | **Database** | Neon PostgreSQL | Conferences, seen-links state machine, users, devices, outbox |
 | **API** | Go, `pgx` pool, no Redis | REST backend; Postgres is the single source of truth |
 | **Auth** | Firebase Auth + JWT | Passwordless, revocable tokens (token-version counters) |
-| **Telegram** | Bot API | New-conference posts, change alerts, daily digest |
+| **Telegram** | Bot API | Deadline changes, daily digest |
 | **Android** | Kotlin, Compose, Material3, Hilt, Room | Calendar, bookmarks, offline cache, push |
 | **Push** | Firebase Cloud Messaging | Targeted alerts via durable outbox, dead-token pruning |
-| **CI/CD** | GitHub Actions | 5×/day scraper (manual runs default to dry-run), Postgres-backed Go test suite |
+| **CI/CD** | GitHub Actions | scrape 4×/day, verify 3×/day, digest 1×/day, Postgres-backed Go test suite |
 
 ---
 
@@ -127,13 +127,13 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 | Metric | Value |
 |--------|-------|
 | University domains scraped | **72** (plus curated conference sources, all in `config/sources.json`) |
-| Scraper runs per day | **5** (+1 daily digest job) |
-| LLM extraction capacity | **60/day** (3 keys × 20 RPD) |
+| Runs per day | **4** scrapes, **3** deadline checks, **1** digest |
+| LLM extraction capacity | **2,000 requests/day** (2 keys × 1,000, Groq free tier) |
 | Confidence threshold | **≥0.75** |
 | Notification window | **30 days** before deadline |
 | Deadline types tracked | **2** (abstract, full paper — announced; others dropped pre-storage) |
 | Public API rate limit | **60 req/min/IP** (auth: 10/min) |
-| Tests | **230 unit** (+29 Postgres-gated SQL integration, run in CI) |
+| Tests | **252 unit** (+56 Postgres-backed, run in CI) |
 | Android min / target SDK | **24 / 35** |
 
 ---
@@ -161,7 +161,7 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 | `go_based_scraper/` | Go module: scraper, Telegram digest, API and worker |
 | `config/sources.json` | Every site the scraper watches |
 | `db/` | `schema_base.sql`, `maint.sh`, and one-off scripts in `cleanup/` |
-| `.github/workflows/` | `go-scraper` (5×/day), `daily-reminder` (one Telegram digest), `go` (CI), `db-check` (manual) |
+| `.github/workflows/` | `scrape` (4×/day), `verify` (3×/day), `telegram` (daily digest), `ci` (tests and Docker images), `db-check` (manual) |
 | `Call4Paper/` | Android app |
 | `docs/` | Migration plan, app worklist, architecture diagram |
 | `render.yaml` | API deployment, for later |
@@ -184,9 +184,9 @@ TEST_DATABASE_URL=postgresql://... DATABASE_URL=postgresql://... go test -tags i
 
 `db/schema_base.sql` is the single canonical schema (applied in CI to prove idempotency). There are no versioned migration files: schema changes are applied by hand in the Neon SQL editor while the work happens, and `schema_base.sql` is updated in the same commit. One-off data cleanups live in `db/cleanup/dedup.sql` (manual ops script); `db/maint.sh verify` runs the full backup/restore + least-privilege gate.
 
-The Go CI pipeline (`.github/workflows/go.yml`) builds the schema from nothing on every push, then runs format/vet/race tests and the Postgres-backed integration suite.
+The CI pipeline (`.github/workflows/ci.yml`) builds the schema from nothing on every push, then runs format/vet/race tests, the Postgres-backed integration suite, and builds both Docker images.
 
-Deployment: scraper on GitHub Actions cron (`Go Scraper` workflow; scheduled runs are production, manual runs default to dry-run), daily digest from the `Daily Reminder` workflow; API containerised (`go_based_scraper/Dockerfile.api`) for Render; Neon Postgres — no Redis.
+Deployment: `scrape`, `verify` and `telegram` run on GitHub Actions schedules (a manual `scrape` is a dry run unless unticked); the API and its push worker share one image (`go_based_scraper/Dockerfile.api`) for Render; Neon Postgres — no Redis.
 
 ---
 

@@ -1,35 +1,34 @@
-name: Daily Reminder
+name: Telegram digest
 
-# Posts the one daily "UPCOMING DEADLINES" digest to the Telegram channel. It
-# posts nothing when no deadline falls in the next 30 days. Deadline
-# verification is not here: it is the last step of the Go Scraper runs.
+# Posts the one daily "UPCOMING DEADLINES" list to the channel: every submission
+# deadline in the next 30 days. It posts nothing when there is none.
 on:
   schedule:
-    - cron: "0 4 * * *" # 04:00 UTC = 10:00 AM Bangladesh
-  # A manual run posts the digest again, even if today's was already sent.
+    - cron: "53 3 * * *" # 09:53 in Bangladesh; GitHub often starts it hours late
+  # A manual run posts the list again, even if today's is already out.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: confnotifier-telegram
   cancel-in-progress: false
 
 jobs:
-  remind:
+  digest:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
+      # No browser needed, so no image: this job only reads the database.
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26.12"
-          cache: true
+          go-version-file: go_based_scraper/go.mod
           cache-dependency-path: go_based_scraper/go.sum
 
-      - name: Send daily digest
+      - name: Post the digest
         working-directory: go_based_scraper
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

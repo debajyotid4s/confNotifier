@@ -16,7 +16,6 @@ type RunStats struct {
 	updated            int
 	merged             int
 	tba                int
-	notifications      int
 	skipped            int
 	failed             int
 	wouldExtract       int
@@ -28,13 +27,6 @@ func (s *RunStats) SetFound(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.found = n
-}
-
-// Found returns the candidate count.
-func (s *RunStats) Found() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.found
 }
 
 // MarkQuotaExhausted stops the loop once the daily LLM budget is spent.
@@ -82,8 +74,6 @@ func (s *RunStats) Bump(field string) {
 		s.merged++
 	case "tba":
 		s.tba++
-	case "notifications":
-		s.notifications++
 	case "extraction_attempts":
 		s.extractionAttempts++
 	case "processed":
@@ -91,13 +81,6 @@ func (s *RunStats) Bump(field string) {
 	case "would_extract":
 		s.wouldExtract++
 	}
-}
-
-// AddNotifications records n announcements delivered by the pending sweep.
-func (s *RunStats) AddNotifications(n int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.notifications += n
 }
 
 // WouldExtract returns how many candidates a dry run would have sent to the
@@ -140,15 +123,14 @@ func (s *RunStats) Counters() store.RunCounters {
 		TBA:                 s.tba,
 		Skipped:             s.skipped,
 		Failed:              s.failed,
-		NotificationsSent:   s.notifications,
 		QuotaExhausted:      s.quotaExhausted,
 	}
 }
 
 // DetailedSummary returns every counter the completion log reports, so a run's
-// direction is legible at a glance (saved vs. rejected vs. failed vs. notified).
-func (s *RunStats) DetailedSummary() (found, inserted, updated, merged, tba, notifications, skipped, failed int) {
+// direction is legible at a glance (saved vs. rejected vs. failed).
+func (s *RunStats) DetailedSummary() (found, inserted, updated, merged, tba, skipped, failed int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.found, s.inserted, s.updated, s.merged, s.tba, s.notifications, s.skipped, s.failed
+	return s.found, s.inserted, s.updated, s.merged, s.tba, s.skipped, s.failed
 }

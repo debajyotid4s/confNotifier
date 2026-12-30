@@ -1,15 +1,24 @@
-name: Go CI
+name: CI
 
 on:
   push:
     branches: [main]
     paths:
       - "go_based_scraper/**"
+      - "config/sources.json"
       - "db/schema_base.sql"
+      - ".dockerignore"
+      - ".github/workflows/ci.yml"
   pull_request:
     paths:
       - "go_based_scraper/**"
+      - "config/sources.json"
       - "db/schema_base.sql"
+      - ".dockerignore"
+      - ".github/workflows/ci.yml"
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -46,8 +55,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26.12"
-          cache: true
+          go-version-file: go_based_scraper/go.mod
           cache-dependency-path: go_based_scraper/go.sum
 
       # The Go integration tests assume the canonical schema is already applied
@@ -97,3 +105,25 @@ jobs:
       - name: Build
         working-directory: go_based_scraper
         run: CGO_ENABLED=0 go build ./...
+
+  # The production images must build, and Chrome must start in the scraper's.
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the scraper image
+        run: docker build -q -f go_based_scraper/Dockerfile.scraper -t scraper .
+
+      - name: Chrome renders a page as the image's user
+        run: >
+          docker run --rm --init --entrypoint google-chrome-stable scraper
+          --headless --no-sandbox --disable-gpu --disable-dev-shm-usage
+          --dump-dom 'data:text/html,<script>document.write(6*7)</script>' | grep 42
+
+      - name: Build the API image
+        run: docker build -q -f go_based_scraper/Dockerfile.api -t api go_based_scraper
+
+      - name: The API image refuses to start without its settings
+        run: docker run --rm api 2>&1 | grep "missing environment variables"

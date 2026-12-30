@@ -20,8 +20,6 @@ const (
 	// ClassifyIntervalHours throttles triage per domain: a page that is simply
 	// between editions should not be re-asked every run.
 	ClassifyIntervalHours = 24
-	// AlertIntervalHours throttles the Telegram alert the same way.
-	AlertIntervalHours = 24
 	// MaxClassificationsPerRun caps the LLM spend, so a mass outage (every
 	// domain unreachable at once) cannot eat the extraction budget.
 	MaxClassificationsPerRun = 3

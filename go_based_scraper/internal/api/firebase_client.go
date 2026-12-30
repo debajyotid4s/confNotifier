@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"firebase.google.com/go"
+	firebase "firebase.google.com/go"
 	"google.golang.org/api/option"
 )
 

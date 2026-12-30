@@ -10,15 +10,14 @@ import (
 )
 
 // A dry run fetches and focuses the page but stops before the model: the plan's
-// contract is "no DB writes, no Telegram, no Gemini". It must still report what
+// contract is "no DB writes, no Gemini". It must still report what
 // it would have sent, so the run validates transport and coverage.
 func TestDryRunStopsBeforeModel(t *testing.T) {
 	fe := &fakeExtractor{cond: true, conf: true}
 	fs := &fakeStore{}
-	nf := &fakeNotifier{}
 	stats := &RunStats{}
 	cp := NewCandidateProcessor(fs, store.NewConferenceIndex(), nil, nil,
-		nil, fe, stats, nf, nil)
+		nil, fe, stats, nil)
 	cp.SetDryRun(true)
 
 	_, outcome := cp.Process(context.Background(), "https://example.org/conf2027")
@@ -34,9 +33,6 @@ func TestDryRunStopsBeforeModel(t *testing.T) {
 	if len(fs.saved) != 0 {
 		t.Fatalf("dry-run must not call SaveConference, got %d calls", len(fs.saved))
 	}
-	if nf.notified != 0 {
-		t.Fatalf("dry-run must not notify, got %d calls", nf.notified)
-	}
 	if got := stats.WouldExtract(); got != 1 {
 		t.Fatalf("would-extract count=%d want 1", got)
 	}
@@ -47,7 +43,7 @@ func TestDryRunRetryNotIncremented(t *testing.T) {
 	fe := &fakeExtractor{cond: true, conf: true}
 	fs := &fakeStore{}
 	cp := NewCandidateProcessor(fs, store.NewConferenceIndex(), nil,
-		[]string{"https://example.org/retry"}, nil, fe, &RunStats{}, &fakeNotifier{}, nil)
+		[]string{"https://example.org/retry"}, nil, fe, &RunStats{}, nil)
 	cp.SetDryRun(true)
 
 	cp.Process(context.Background(), "https://example.org/retry")
@@ -61,7 +57,7 @@ func TestNormalRunStillSaves(t *testing.T) {
 	fe := &fakeExtractor{cond: true, conf: true}
 	fs := &fakeStore{}
 	cp := NewCandidateProcessor(fs, store.NewConferenceIndex(), nil, nil,
-		nil, fe, &RunStats{}, &fakeNotifier{}, nil)
+		nil, fe, &RunStats{}, nil)
 	cp.SetDryRun(false)
 
 	_, outcome := cp.Process(context.Background(), "https://example.org/conf2027")

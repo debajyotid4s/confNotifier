@@ -16,5 +16,3 @@ func Valid() Verdict { return Verdict{Ok: true} }
 func Reject(reason string, fields []string, permanent bool) Verdict {
 	return Verdict{Ok: false, Permanent: permanent, Reason: reason, Fields: fields}
 }
-
-func (v Verdict) Bool() bool { return v.Ok }

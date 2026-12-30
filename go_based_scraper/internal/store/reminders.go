@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"confnotifier/internal/conf"
@@ -37,7 +38,7 @@ func LoadReminderRows(ctx context.Context, p *Pool) ([]ReminderRow, error) {
 		checks = append(checks, fmt.Sprintf("(%s IS NOT NULL AND %s >= CURRENT_DATE AND %s <= CURRENT_DATE + INTERVAL '30 days')", col, col, col))
 	}
 	query := fmt.Sprintf("SELECT title, website, %s, %s FROM conferences WHERE %s",
-		join(cols), join(prevCols), joinOr(checks))
+		strings.Join(cols, ", "), strings.Join(prevCols, ", "), strings.Join(checks, " OR "))
 	rows, err := p.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("load reminder rows: %w", err)
@@ -101,26 +102,4 @@ func coerceDeadline(v any) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
-}
-
-func join(xs []string) string {
-	out := ""
-	for i, x := range xs {
-		if i > 0 {
-			out += ", "
-		}
-		out += x
-	}
-	return out
-}
-
-func joinOr(xs []string) string {
-	out := ""
-	for i, x := range xs {
-		if i > 0 {
-			out += " OR "
-		}
-		out += x
-	}
-	return out
 }

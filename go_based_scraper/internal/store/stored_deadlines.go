@@ -49,7 +49,7 @@ func StoredSubmissionDeadlines(ctx context.Context, p *Pool, website string, exi
 }
 
 // submissionDeadlineColumns are the two submission deadline kinds the pipeline
-// re-uses (abstract, full_paper), matching conf.SubmissionTypes.
+// re-uses (abstract, full_paper), matching conf.DeadlineTypes.
 var submissionDeadlineColumns = []string{"abstract", "full_paper"}
 
 // formatDeadlineValue renders a DB date value as an ISO string, or "" for

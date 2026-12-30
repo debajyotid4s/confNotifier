@@ -84,8 +84,8 @@ func TestNextDomainState(t *testing.T) {
 // TestNextDomainStateNeedsBaseline: a domain that never had links is not
 // "flagged"; it was simply never a source.
 func TestNextDomainStateNeedsBaseline(t *testing.T) {
-	history, baseline, zeros, flagged := nextDomainState(nil, 0, 0, 0)
-	history, baseline, zeros, flagged = nextDomainState(history, baseline, zeros, 0)
+	history, baseline, zeros, _ := nextDomainState(nil, 0, 0, 0)
+	_, _, zeros, flagged := nextDomainState(history, baseline, zeros, 0)
 	if flagged {
 		t.Fatalf("flagged without a positive baseline (zeros=%d)", zeros)
 	}

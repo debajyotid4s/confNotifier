@@ -1,0 +1,55 @@
+name: Verify deadlines
+
+# Opens the tracked conferences again and updates the database when a deadline,
+# date or name changed. A moved deadline that is still open is posted to the
+# channel right away as "Deadline Updated".
+#
+# Opened every time: a deadline within 30 days, before or after today.
+# Opened once a week: no open deadline yet, or one after the conference itself.
+on:
+  schedule:
+    - cron: "47 2,10,20 * * *" # 08:47, 16:47 and 02:47 in Bangladesh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Shared with scrape.yml, see there.
+concurrency:
+  group: confnotifier-pages
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: go_based_scraper/Dockerfile.scraper
+          load: true
+          tags: confnotifier:go
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_KEY_2: ${{ secrets.OPENAI_API_KEY_2 }}
+          INSECURE_TLS_HOSTS: "kuet.ac.bd,mist.ac.bd"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TELEGRAM_CHANNEL_LINK: ${{ secrets.TELEGRAM_CHANNEL_LINK }}
+        run: >
+          docker run --rm --init
+          -e DATABASE_URL -e OPENAI_BASE_URL -e OPENAI_API_KEY -e OPENAI_API_KEY_2
+          -e INSECURE_TLS_HOSTS
+          -e TELEGRAM_BOT_TOKEN -e TELEGRAM_CHANNEL_ID -e TELEGRAM_CHANNEL_LINK
+          confnotifier:go verify

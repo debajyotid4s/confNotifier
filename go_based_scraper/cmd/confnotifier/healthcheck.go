@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"time"
@@ -15,14 +14,10 @@ import (
 // API actually responds (it never starts a second server on the same port).
 // The target is configurable via HEALTHCHECK_URL (default
 // http://localhost:PORT/health, PORT defaulting to 8080).
-func runHealthcheck() {
-	url := healthcheckURL()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func runHealthcheck(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := probeHealth(ctx, url); err != nil {
-		log.Fatalf("healthcheck: %v", err)
-	}
-	log.Printf("healthcheck: %s ok", url)
+	return probeHealth(ctx, healthcheckURL())
 }
 
 // healthcheckURL resolves the probe target, honoring HEALTHCHECK_URL and
@@ -39,7 +34,7 @@ func healthcheckURL() string {
 }
 
 // probeHealth performs one GET against url and returns nil only on HTTP 200,
-// so a non-zero exit (via runHealthcheck's log.Fatalf) marks the container
+// so a non-zero exit marks the container
 // unhealthy. It never starts a server.
 func probeHealth(ctx context.Context, url string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

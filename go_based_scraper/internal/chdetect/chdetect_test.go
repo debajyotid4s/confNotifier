@@ -1,4 +1,4 @@
-// Triage behaviour against a fake model and a fake Telegram sender.
+// Triage behaviour against a fake model.
 // No live LLM calls: the golden/parity discipline forbids burning quota here.
 package chdetect
 
@@ -23,18 +23,6 @@ func (f *fakeTriager) Complete(_ context.Context, _, userContent, _ string) (map
 		return nil, f.err
 	}
 	return f.verdict, nil
-}
-
-type fakeSender struct {
-	sent  []string
-	err   error
-	calls int
-}
-
-func (f *fakeSender) SendPlain(_ context.Context, text string) (int, error) {
-	f.calls++
-	f.sent = append(f.sent, text)
-	return 1, f.err
 }
 
 func TestClassifyAcceptsKnownVerdict(t *testing.T) {
@@ -92,22 +80,5 @@ func TestIsSafeURL(t *testing.T) {
 		if isSafeURL(u) {
 			t.Errorf("isSafeURL(%q) = true, want false", u)
 		}
-	}
-}
-
-func TestBuildAlertEscapes(t *testing.T) {
-	msg := buildAlert("x.org", 12, Verdict{
-		Verdict:  "section_removed",
-		Reason:   "<script>alert(1)</script>",
-		NewLinks: []string{"https://x.org/a", "https://x.org/b"},
-	})
-	if strings.Contains(msg, "<script>") {
-		t.Error("reason was not HTML-escaped")
-	}
-	if !strings.Contains(msg, "previously ~12") {
-		t.Error("baseline missing from the alert")
-	}
-	if !strings.Contains(msg, "section_removed") {
-		t.Error("verdict missing from the alert")
 	}
 }

@@ -1,0 +1,59 @@
+name: Scrape
+
+# Finds new conferences and saves them. It never posts to Telegram: a new
+# conference shows up in the daily digest (telegram.yml), and deadline changes
+# are the verifier's job (verify.yml).
+#
+# The minutes are odd on purpose: GitHub delays, and sometimes skips, schedules
+# set on the hour.
+on:
+  schedule:
+    - cron: "17 0,6,12,18 * * *" # 06:17, 12:17, 18:17 and 00:17 in Bangladesh
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: find and read pages only, no database writes, no AI calls"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Shared with verify.yml: the two use the same AI quota, so one waits for the
+# other, and neither is ever cancelled.
+concurrency:
+  group: confnotifier-pages
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: go_based_scraper/Dockerfile.scraper
+          load: true
+          tags: confnotifier:go
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scrape
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_KEY_2: ${{ secrets.OPENAI_API_KEY_2 }}
+          # Hosts with a broken certificate chain (see fetch_policy.go).
+          INSECURE_TLS_HOSTS: "kuet.ac.bd,mist.ac.bd"
+        # Scheduled runs have no input, so only a manual run can be a dry run.
+        run: >
+          docker run --rm --init
+          -e DATABASE_URL -e OPENAI_BASE_URL -e OPENAI_API_KEY -e OPENAI_API_KEY_2
+          -e INSECURE_TLS_HOSTS -e GITHUB_RUN_ID -e COMMIT_SHA="$GITHUB_SHA"
+          confnotifier:go scrape ${{ inputs.dry_run && '--dry-run' || '' }}

@@ -1,6 +1,6 @@
 // Wiring the LLM triage into the discoverer.
 //
-// The triager and sender are optional: with neither set the change detector
+// The triager is optional: without one the change detector
 // still records history and flags domains (the deterministic half), but spends
 // no model calls. Discovery therefore works unchanged in environments without
 // an LLM key.
@@ -15,11 +15,9 @@ import (
 )
 
 // SetTriager gives the discoverer the means to explain a flagged homepage.
-// triager must satisfy chdetect.Triager (extract.Client does); sender may be
-// nil, in which case verdicts are recorded but never announced.
-func (d *Discoverer) SetTriager(triager chdetect.Triager, sender chdetect.Sender) {
+// triager must satisfy chdetect.Triager (extract.Client does).
+func (d *Discoverer) SetTriager(triager chdetect.Triager) {
 	d.triager = triager
-	d.sender = sender
 }
 
 // triageHomepageChanges runs the LLM triage for the domains this run flagged.
@@ -36,5 +34,5 @@ func (d *Discoverer) triageHomepageChanges(ctx context.Context, flagged map[stri
 	if d.log != nil {
 		logger = d.log
 	}
-	chdetect.Run(ctx, d.pool, flagged, observed, d.triager, d.sender, time.Now(), logger)
+	chdetect.Run(ctx, d.pool, flagged, observed, d.triager, time.Now(), logger)
 }

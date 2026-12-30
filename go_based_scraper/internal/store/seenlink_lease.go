@@ -73,16 +73,3 @@ func ReclaimStaleLeases(ctx context.Context, p *Pool, leaseTimeout time.Duration
 	}
 	return urls, nil
 }
-
-// LeaseHeld reports whether url is currently claimed by a live (non-stale)
-// lease. Used for diagnostics; not part of the claim path.
-func LeaseHeld(ctx context.Context, p *Pool, url string) (bool, error) {
-	var held bool
-	err := p.QueryRow(ctx,
-		"SELECT EXISTS(SELECT 1 FROM seen_links WHERE url = $1 AND status = 'processing')", url).
-		Scan(&held)
-	if err != nil {
-		return false, fmt.Errorf("check lease: %w", err)
-	}
-	return held, nil
-}

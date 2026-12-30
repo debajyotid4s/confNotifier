@@ -122,7 +122,7 @@ func (b *BrowserFetcher) Close() { b.reset() }
 // page.addScriptToEvaluateOnNewDocument, attaching the CDP session first so the
 // call succeeds. It degrades to a no-op (never a hard error) so a browser
 // hiccup simply falls back to the earlier HTTP tiers.
-func injectStealth(ctx context.Context) chromedp.Action[chromedp.Void] {
+func injectStealth() chromedp.Action[chromedp.Void] {
 	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
 		if _, stop := t.Subscribe(page.AddScriptToEvaluateOnNewDocument.Method); stop != nil {
 			defer stop()

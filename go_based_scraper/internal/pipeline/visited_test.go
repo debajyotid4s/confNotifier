@@ -11,7 +11,7 @@ import (
 
 func visitedProcessor(fe *fakeExtractor, st Store, terminal ...string) (*CandidateProcessor, *store.ConferenceIndex) {
 	idx := store.NewConferenceIndex()
-	return NewCandidateProcessor(st, idx, terminal, nil, nil, fe, &RunStats{}, &fakeNotifier{}, nil), idx
+	return NewCandidateProcessor(st, idx, terminal, nil, nil, fe, &RunStats{}, nil), idx
 }
 
 func TestVisitedLinkNeverOpenedAgain(t *testing.T) {
@@ -54,18 +54,15 @@ func (l *lateExtractor) ExtractConferences(ctx context.Context, text, src string
 }
 
 // QPAIN 2027 was found nine days after its deadline and MediCon 2027 six: keep
-// both for the recheck, announce nothing.
+// both, so the recheck can catch an extension.
 func TestConferenceFoundAfterDeadline(t *testing.T) {
 	for _, link := range []string{"root_year:2027:https://qpain.org", "https://medicon.sau.ac.bd/"} {
-		fs, nf := &fakeStore{}, &fakeNotifier{}
+		fs := &fakeStore{}
 		cp := NewCandidateProcessor(fs, store.NewConferenceIndex(), nil, nil, nil,
-			&lateExtractor{fakeExtractor{cond: true, conf: true}}, &RunStats{}, nf, nil)
+			&lateExtractor{fakeExtractor{cond: true, conf: true}}, &RunStats{}, nil)
 		cp.nowf = func() time.Time { return time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC) }
 		if _, outcome := cp.Process(context.Background(), link); outcome != Saved {
 			t.Errorf("%s: outcome = %v, want SAVED", link, outcome)
-		}
-		if nf.notified != 0 {
-			t.Errorf("%s: announced a passed deadline", link)
 		}
 	}
 }
@@ -83,7 +80,7 @@ func TestVisitedLinkIsNotClaimed(t *testing.T) {
 func TestQuotaStopStillSavesVisits(t *testing.T) {
 	stats := &RunStats{}
 	fe := &fakeExtractor{cond: false}
-	cp := NewCandidateProcessor(&fakeStore{}, store.NewConferenceIndex(), nil, nil, nil, fe, stats, &fakeNotifier{}, nil)
+	cp := NewCandidateProcessor(&fakeStore{}, store.NewConferenceIndex(), nil, nil, nil, fe, stats, nil)
 	var flushed [][2]string
 	l := NewLoop(cp, stats, 50, func(rows [][2]string) { flushed = append(flushed, rows...) }, nil)
 	l.SetProcessingLease("run:1", func(_ context.Context, url, _ string) bool {

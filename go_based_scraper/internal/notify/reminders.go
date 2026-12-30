@@ -107,7 +107,7 @@ func renderReminders(entries []reminderEntry, now time.Time) string {
 		}
 	}
 
-	synced := time.Now().UTC().Format("15:04")
+	synced := now.UTC().Format("15:04")
 	return fmt.Sprintf(
 		"<b>📚 UPCOMING DEADLINES</b>\n"+
 			"<i>Auto-tracked · updates in real time</i>\n"+
@@ -117,7 +117,7 @@ func renderReminders(entries []reminderEntry, now time.Time) string {
 			"#Bangladesh%d #CallForPapers\n<i>Last synced: %s UTC</i>",
 		strings.Join(blocks, "\n\n"),
 		strings.Join(links, "\n"),
-		time.Now().Year(),
+		now.UTC().Year(),
 		synced,
 	)
 }
