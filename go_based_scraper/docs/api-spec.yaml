@@ -17,12 +17,12 @@ info:
       - Dates are ISO-8601 strings ("YYYY-MM-DD" for dates, e.g. "2026-11-27").
       - Conference reads need no account.
       - Every request is rate-limited, and answers say how much is left:
-        RateLimit-Policy: "read";q=60;w=60 is the quota (60 requests per 60 s),
-        RateLimit: "read";a=59;w=1 is what is available now and the seconds until
+        RateLimit-Policy: "read";q=300;w=60 is the quota (300 requests per 60 s),
+        RateLimit: "read";a=299;w=1 is what is available now and the seconds until
         it is full again. Over the quota the answer is 429, and Retry-After says how
         many seconds to wait. The quotas are token buckets: a burst up to the quota
         is fine, after that they refill evenly.
-          read      60 per minute    conferences, GET /me and /me/bookmarks
+          read      300 per minute   conferences, GET /me and /me/bookmarks
           write     30 per minute    everything that changes the account
           login     10 per minute    /auth/login
           internal  10 per 5 minutes /internal/*
@@ -82,6 +82,8 @@ components:
           example: {type: full_paper, label: Full paper submission, date: "2027-02-01"}
         abstract_deadline: {type: string, format: date, nullable: true}
         full_paper_deadline: {type: string, format: date, nullable: true}
+        abstract_deadline_previous: {type: string, format: date, nullable: true, description: "The date first announced, when the deadline has moved since."}
+        full_paper_deadline_previous: {type: string, format: date, nullable: true, description: "As abstract_deadline_previous."}
         description: {type: string, nullable: true}
         bookmarked: {type: boolean, nullable: true}
     UserOut:
@@ -133,7 +135,7 @@ components:
           schema: {type: integer}
         RateLimit-Policy:
           description: The quota, as name;q=requests;w=seconds.
-          schema: {type: string, example: '"read";q=60;w=60'}
+          schema: {type: string, example: '"read";q=300;w=60'}
         RateLimit:
           description: The state, as name;a=available;w=seconds.
           schema: {type: string, example: '"read";a=0;w=1'}
@@ -157,6 +159,18 @@ components:
           schema: { $ref: '#/components/schemas/DetailError' }
 
 paths:
+  /ping:
+    get:
+      tags: [operational]
+      summary: Answers without the database, so calling it often costs nothing (anonymous).
+      security: []
+      responses:
+        '200':
+          description: The server is awake.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkOut' }
+
   /health:
     get:
       tags: [operational]
@@ -274,7 +288,7 @@ paths:
         '503': { $ref: '#/components/responses/Unavailable' }
     delete:
       tags: [users]
-      summary: Delete the account and its Firebase sign-in; revokes tokens.
+      summary: Delete the account, its Firebase sign-in and everything stored about the user.
       responses:
         '200':
           description: Deleted.
@@ -532,7 +546,7 @@ paths:
       - url: https://confnotifier.onrender.com
     post:
       tags: [internal]
-      summary: Push deadline alerts for bookmarked conferences.
+      summary: Push the deadlines that moved or were announced since a user bookmarked the conference.
       security: [{ internalsecret: [] }]
       responses:
         '200':

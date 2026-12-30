@@ -1,4 +1,4 @@
-// User endpoints: /me (read) and DELETE /me (soft delete).
+// User endpoints: GET and DELETE /me.
 package api
 
 import (
@@ -11,7 +11,7 @@ import (
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	var a account
 	err := s.pool.QueryRow(r.Context(),
-		"SELECT "+accountColumns+" FROM users WHERE id = $1 AND deleted_at IS NULL",
+		"SELECT "+accountColumns+" FROM users WHERE id = $1",
 		payloadFrom(r).Sub).Scan(a.scanTargets()...)
 	if isNotFound(err) {
 		writeError(w, http.StatusNotFound, "User not found")
@@ -24,9 +24,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a.json())
 }
 
-// handleDeleteMe deletes the caller's sign-in from Firebase and soft-deletes the
-// account here, which revokes its tokens. Firebase comes first: if the database then
-// fails, the app's token still works and the request can simply be repeated.
+// handleDeleteMe deletes the caller for good: the sign-in at Firebase, then everything
+// stored here. Firebase comes first: if the database then fails, the app's token still
+// works and the request can simply be repeated.
 func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 	uid := payloadFrom(r).Sub
 	var firebaseUID *string

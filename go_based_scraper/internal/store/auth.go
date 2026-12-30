@@ -35,19 +35,11 @@ func SignOut(ctx context.Context, p *Pool, uid, fcmToken string) error {
 	})
 }
 
-// DeleteAccount soft-deletes a user: bookmarks and devices go, the account is
-// marked deleted, and every issued token is revoked, all in one transaction.
+// DeleteAccount removes a user. Bookmarks, devices, the login history and the alert log
+// go with the row (ON DELETE CASCADE), and a token without its user is invalid.
 func DeleteAccount(ctx context.Context, p *Pool, uid string) error {
-	return p.InTx(ctx, func(tx pgx.Tx) error {
-		for _, sql := range []string{
-			"DELETE FROM bookmarks WHERE user_id = $1",
-			"DELETE FROM device_tokens WHERE user_id = $1",
-			"UPDATE users SET deleted_at = now(), token_version = token_version + 1 WHERE id = $1",
-		} {
-			if _, err := tx.Exec(ctx, sql, uid); err != nil {
-				return fmt.Errorf("delete account: %w", err)
-			}
-		}
-		return nil
-	})
+	if _, err := p.Exec(ctx, "DELETE FROM users WHERE id = $1", uid); err != nil {
+		return fmt.Errorf("delete account: %w", err)
+	}
+	return nil
 }

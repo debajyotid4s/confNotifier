@@ -1,4 +1,4 @@
-// /health liveness probe.
+// /health and /ping.
 package api
 
 import (
@@ -7,6 +7,12 @@ import (
 	"net/http"
 	"time"
 )
+
+// handlePing answers without touching the database, so a service that calls it to keep
+// the free instance awake lets the database sleep.
+func handlePing(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
 
 // handleHealth reports whether the database answers. Anonymous callers get only
 // {"ok": ...}; the internal secret adds which dependency failed, so a probe never

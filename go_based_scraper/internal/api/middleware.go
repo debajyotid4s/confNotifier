@@ -41,8 +41,16 @@ func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		next.ServeHTTP(w, r)
-		log.Printf("%s %s %s %s", r.RemoteAddr, r.Method, r.URL.Path, time.Since(start))
+		log.Printf("%s %s %s %s", r.RemoteAddr, r.Method, loggedPath(r.URL.Path), time.Since(start))
 	})
+}
+
+// loggedPath leaves the push token out of the log: DELETE /me/devices/{token}.
+func loggedPath(path string) string {
+	if before, _, found := strings.Cut(path, "/me/devices/"); found {
+		return before + "/me/devices/..."
+	}
+	return path
 }
 
 func recovery(next http.Handler) http.Handler {

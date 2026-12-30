@@ -14,9 +14,6 @@ type loginIn struct {
 	DeviceInfo string `json:"device_info"`
 }
 
-// gracePeriodDays is how long a soft-deleted account stays closed to sign-ins.
-const gracePeriodDays = 7
-
 // handleLogin verifies a provider token, finds or creates the user, and issues a
 // JWT.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {

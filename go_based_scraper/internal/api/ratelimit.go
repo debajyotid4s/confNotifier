@@ -27,10 +27,12 @@ type policy struct {
 	byUser bool
 }
 
-// The quotas. Every request also counts against guard, whatever its path.
+// The quotas. Every request also counts against guard, whatever its path. Reading needs
+// no account, and a mobile carrier puts many phones behind one address, so read is
+// generous.
 func policies() (guard, read, write, login, internal policy) {
 	return policy{name: "all", limit: 600, window: time.Minute},
-		policy{name: "read", limit: envInt("PUBLIC_RATE_LIMIT", 60),
+		policy{name: "read", limit: envInt("PUBLIC_RATE_LIMIT", 300),
 			window: time.Duration(envInt("PUBLIC_RATE_WINDOW", 60)) * time.Second, byUser: true},
 		policy{name: "write", limit: 30, window: time.Minute, byUser: true},
 		policy{name: "login", limit: 10, window: time.Minute},

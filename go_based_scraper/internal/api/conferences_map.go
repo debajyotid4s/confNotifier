@@ -9,19 +9,21 @@ import (
 // becomes JSON null (via optStr), never "".
 func conferenceJSON(c conferenceRow, today string) map[string]any {
 	return map[string]any{
-		"id":                  c.id,
-		"name":                c.title,
-		"start_date":          optStr(c.dateStart),
-		"end_date":            optStr(c.dateEnd),
-		"status":              optStr(deadlineStatus(c, today)),
-		"next_deadline":       nextDeadline(c, today),
-		"website":             optStr(c.website),
-		"location":            optStr(c.city),
-		"organizer":           optStr(c.organizer),
-		"category":            optStr(c.category),
-		"abstract_deadline":   optStr(c.abstractDeadline),
-		"full_paper_deadline": optStr(c.fullPaperDeadline),
-		"description":         optStr(c.description),
+		"id":                           c.id,
+		"name":                         c.title,
+		"start_date":                   optStr(c.dateStart),
+		"end_date":                     optStr(c.dateEnd),
+		"status":                       optStr(deadlineStatus(c, today)),
+		"next_deadline":                nextDeadline(c, today),
+		"website":                      optStr(c.website),
+		"location":                     optStr(c.city),
+		"organizer":                    optStr(c.organizer),
+		"category":                     optStr(c.category),
+		"abstract_deadline":            optStr(c.abstractDeadline),
+		"full_paper_deadline":          optStr(c.fullPaperDeadline),
+		"abstract_deadline_previous":   optStr(c.abstractPrevious),
+		"full_paper_deadline_previous": optStr(c.fullPaperPrevious),
+		"description":                  optStr(c.description),
 	}
 }
 

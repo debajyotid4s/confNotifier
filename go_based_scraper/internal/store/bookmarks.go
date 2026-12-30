@@ -15,11 +15,26 @@ func IsBookmarked(ctx context.Context, p *Pool, userID string, confID int) (bool
 	return marked, err
 }
 
-// AddBookmark creates a bookmark. Idempotent: a duplicate is ignored.
+// AddBookmark creates a bookmark, and logs the deadlines the user sees now as already
+// announced: only a date that is new after this gets an alert. Idempotent: a duplicate
+// changes nothing.
 func AddBookmark(ctx context.Context, p *Pool, userID string, confID int) error {
-	_, err := p.Exec(ctx,
-		"INSERT INTO bookmarks (user_id, conference_id) VALUES ($1, $2) "+
-			"ON CONFLICT DO NOTHING",
+	_, err := p.Exec(ctx, `
+		WITH added AS (
+			INSERT INTO bookmarks (user_id, conference_id) VALUES ($1, $2)
+			ON CONFLICT DO NOTHING RETURNING user_id, conference_id
+		)
+		INSERT INTO notification_log (user_id, conference_id, deadline_type, deadline_date, reason)
+		SELECT a.user_id, c.id, d.type, d.day, 'changed'
+		  FROM added a
+		  JOIN conferences c ON c.id = a.conference_id
+		  LEFT JOIN conference_deadlines cd_abs ON cd_abs.conference_id = c.id AND cd_abs.type = 'abstract'
+		  LEFT JOIN conference_deadlines cd_full ON cd_full.conference_id = c.id AND cd_full.type = 'full_paper'
+		 CROSS JOIN LATERAL (VALUES
+		       ('abstract', COALESCE(cd_abs.deadline, c.abstract_deadline)),
+		       ('full_paper', COALESCE(cd_full.deadline, c.full_paper_deadline))) AS d(type, day)
+		 WHERE d.day IS NOT NULL
+		ON CONFLICT DO NOTHING`,
 		userID, confID)
 	return err
 }

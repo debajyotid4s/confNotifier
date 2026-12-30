@@ -403,7 +403,7 @@ GRANT INSERT ON
 GRANT UPDATE ON
     users, device_tokens, outbox, notification_log, daily_tasks TO api;
 GRANT DELETE ON
-    bookmarks, device_tokens, notification_log TO api;
+    users, bookmarks, device_tokens, notification_log TO api;
 
 -- scraper: discovery + save path. Reads conferences for dedup; owns the
 -- discovery queue, run history, per-source state and caches; enqueues outbox

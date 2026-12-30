@@ -177,8 +177,8 @@ func TestLiveConferences(t *testing.T) {
 	half := l.save(map[string]any{"title": "Half", "website": "https://half.example.org", "abstract_deadline": inDays(-3), "full_paper_deadline": inDays(7)})
 
 	// Every column, exactly as the app reads it.
-	want := fmt.Sprintf(`{"abstract_deadline":%q,"category":"CSE","description":"All fields","end_date":%q,`+
-		`"full_paper_deadline":%q,"id":%d,"location":"Dhaka","name":"Full",`+
+	want := fmt.Sprintf(`{"abstract_deadline":%q,"abstract_deadline_previous":null,"category":"CSE","description":"All fields","end_date":%q,`+
+		`"full_paper_deadline":%q,"full_paper_deadline_previous":null,"id":%d,"location":"Dhaka","name":"Full",`+
 		`"next_deadline":{"date":%q,"label":"Abstract submission","type":"abstract"},"organizer":"BUET","start_date":%q,`+
 		`"status":"upcoming","website":"https://full.example.org"}`, inDays(5), inDays(92), inDays(25), full, inDays(5), inDays(90))
 	for _, prefix := range []string{"", "/api/v1"} {
@@ -316,17 +316,19 @@ func TestLiveAccount(t *testing.T) {
 	}
 	l.call(401, "GET", "/me", bob, "")
 
+	// Deleting the account removes every trace of it, and the address is free again.
 	l.call(201, "POST", bookmark, alice, "")
+	var aliceID string
+	if err := l.db.QueryRow(context.Background(), "SELECT id::text FROM users WHERE email = 'alice@example.org'").Scan(&aliceID); err != nil {
+		t.Fatal(err)
+	}
 	l.call(200, "DELETE", "/me", alice, "")
 	l.call(401, "GET", "/me", alice, "")
-	if n := l.count("SELECT count(*) FROM bookmarks"); n != 0 {
-		t.Errorf("%d bookmarks after the account was deleted", n)
+	for table, column := range map[string]string{"users": "id", "bookmarks": "user_id", "login_events": "user_id", "notification_log": "user_id"} {
+		if n := l.count("SELECT count(*) FROM "+table+" WHERE "+column+" = $1", aliceID); n != 0 {
+			t.Errorf("%d rows in %s after the account was deleted", n, table)
+		}
 	}
-	l.exec("UPDATE users SET deleted_at = now() - interval '2 days 1 hour' WHERE email = 'alice@example.org'")
-	if got := l.call(403, "POST", "/auth/login", "", l.loginBody("alice")); !strings.Contains(got, "deleted 2 day(s) ago") || !strings.Contains(got, "in 5 day(s)") {
-		t.Errorf("sign-in during the grace period = %s", got)
-	}
-	l.exec("UPDATE users SET deleted_at = now() - interval '8 days' WHERE email = 'alice@example.org'")
 	l.login("alice")
 }
 
@@ -334,58 +336,49 @@ func TestLivePushes(t *testing.T) {
 	l := startLive(t)
 	soon := l.save(map[string]any{"title": "Soon", "website": "https://soon.example.org", "abstract_deadline": inDays(3)})
 	moved := l.save(map[string]any{"title": "Moved", "website": "https://moved.example.org", "abstract_deadline": inDays(20)})
+	fresh := l.save(map[string]any{"title": "Fresh", "website": "https://fresh.example.org", "start_date": inDays(90)})
 	gone := l.save(map[string]any{"title": "Gone", "website": "https://gone.example.org", "abstract_deadline": inDays(-20)})
-	for id, day := range map[int]int{moved: 40, gone: -5} {
-		if err := store.ApplyDeadlineUpdate(context.Background(), l.db, id, "abstract", inDays(day), ""); err != nil {
+	move := func(id int, typ string, day int) {
+		if err := store.ApplyDeadlineUpdate(context.Background(), l.db, id, typ, inDays(day), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Moved once before anybody bookmarked it: that is no news to them.
+	move(moved, "abstract", 25)
 	alice, bob := l.login("alice"), l.login("bob")
 	l.register(201, alice, fcmToken("phone"))
 	l.register(201, alice, fcmToken("tablet"))
 	l.register(201, bob, fcmToken("bob"))
-	for _, id := range []int{soon, moved, gone} {
+	for _, id := range []int{soon, moved, fresh, gone} {
 		l.call(201, "POST", fmt.Sprintf("/me/bookmarks/%d", id), alice, "")
 	}
 	l.call(201, "POST", fmt.Sprintf("/me/bookmarks/%d", moved), bob, "")
+	if got := l.call(200, "POST", "/internal/notify-bookmarks", "", ""); !strings.Contains(got, "No new deadlines") {
+		t.Errorf("nothing changed yet: %s", got)
+	}
 
-	// Alice: two alerts, one push per device. Bob: one. Nothing for the deadline
-	// that had passed.
+	// One deadline moves, one is announced, one moves to a day that has passed.
+	// Alice: two alerts, one push per device. Bob: one.
+	move(moved, "abstract", 40)
+	move(fresh, "full_paper", 50)
+	move(gone, "abstract", -5)
+	l.call(201, "POST", fmt.Sprintf("/me/bookmarks/%d", moved), bob, "") // again: must not hide the news
 	got := l.call(200, "POST", "/internal/notify-bookmarks", "", "")
 	if want := `{"enqueued":3,"logged":3,"ok":true,"targets":5}`; got != want {
 		t.Errorf("notify-bookmarks = %s, want %s", got, want)
 	}
-	for body, want := range map[string]int{"Deadlines approaching: Soon, Moved": 2, "Deadline updated for Moved": 1} {
+	date := time.Now().UTC().AddDate(0, 0, 40).Format("2 Jan 2006")
+	for body, want := range map[string]int{"New deadlines: Moved, Fresh": 2, "Moved: abstract deadline is now " + date: 1} {
 		if n := l.count("SELECT count(*) FROM outbox WHERE status = 'pending' AND device_token LIKE '%:APA91b%' AND body = $1", body); n != want {
 			t.Errorf("%d pushes saying %q, want %d", n, body, want)
 		}
 	}
-	if n := l.count("SELECT count(*) FROM notification_log"); n != 3 {
-		t.Errorf("%d logged alerts, want 3", n)
-	}
 	if got := l.call(200, "POST", "/internal/notify-bookmarks", "", ""); !strings.Contains(got, "Already sent today") {
 		t.Errorf("second notify-bookmarks = %s", got)
 	}
-
-	// A restarted server has no memory of today, but the log does. Tomorrow the
-	// approaching deadline is due again, and only that one.
-	targets := func() string {
-		rows, err := bookmarkTargets(context.Background(), l.db)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var titles []string
-		for _, r := range rows {
-			titles = append(titles, r.Alert.Title)
-		}
-		return strings.Join(titles, " ")
-	}
-	if got := targets(); got != "" {
-		t.Errorf("after a restart = %q, want nothing", got)
-	}
-	l.exec("UPDATE notification_log SET notified_at = now() - interval '1 day'")
-	if got := targets(); got != "Soon Soon" {
-		t.Errorf("the next day = %q, want Soon for both devices", got)
+	// A restarted server has no memory of today, but the log does.
+	if rows, err := bookmarkTargets(context.Background(), l.db); err != nil || len(rows) != 0 {
+		t.Errorf("after a restart = %v, %v, want nothing", rows, err)
 	}
 
 	drainOutbox(t, l.db)

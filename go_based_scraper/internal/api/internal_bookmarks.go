@@ -18,48 +18,24 @@ type bookmarkTarget struct {
 	Alert    Alert
 }
 
-// bookmarkTargetsSQL selects every (device, conference, deadline type) whose
-// alert has not been sent. notification_log is joined on the full identity
-// including deadline_date, so an extension from A to B produces a fresh alert
-// instead of being deduped against A. 'approaching' may resend once a day for
-// engagement; 'changed' and 'urgent_24h' are sent once each. A deadline that has
-// passed is never announced, even when it moved.
+// bookmarkTargetsSQL selects every (device, conference, deadline type) whose current
+// date the user has not been told: it moved, or was first announced, after they
+// bookmarked the conference (see store.AddBookmark). A deadline that has passed is never
+// announced. Reminders before a deadline are the app's job.
 const bookmarkTargetsSQL = `
-	WITH candidate AS (
-		SELECT dt.fcm_token, dt.user_id, c.id AS conference_id, COALESCE(c.title, '') AS title,
-		       dl.dl_type, dl.deadline_date,
-		       CASE
-		         WHEN dl.previous_date IS NOT NULL
-		          AND dl.previous_date IS DISTINCT FROM dl.deadline_date THEN 'changed'
-		         WHEN dl.deadline_date = CURRENT_DATE + 1 THEN 'urgent_24h'
-		         WHEN dl.deadline_date <= CURRENT_DATE + 7 THEN 'approaching'
-		       END AS reason
-		  FROM device_tokens dt
-		  JOIN bookmarks b ON b.user_id = dt.user_id
-		  JOIN conferences c ON c.id = b.conference_id` + deadlineJoins + `
-		 CROSS JOIN LATERAL (
-		      VALUES
-		        ('abstract', ` + abstractDeadline + `,
-		         COALESCE(cd_abs.deadline_previous, c.abstract_deadline_previous)),
-		        ('full_paper', ` + fullPaperDeadline + `,
-		         COALESCE(cd_full.deadline_previous, c.full_paper_deadline_previous))
-		 ) AS dl(dl_type, deadline_date, previous_date)
-		 WHERE dl.deadline_date >= CURRENT_DATE
-	)
-	SELECT candidate.fcm_token, candidate.user_id::text, candidate.conference_id,
-	       candidate.title, candidate.dl_type, candidate.deadline_date, candidate.reason
-	  FROM candidate
-	  LEFT JOIN notification_log nl
-	         ON nl.user_id = candidate.user_id
-	        AND nl.conference_id = candidate.conference_id
-	        AND nl.deadline_type = candidate.dl_type
-	        AND nl.deadline_date = candidate.deadline_date
-	        AND nl.reason = candidate.reason
-	        AND (candidate.reason <> 'approaching'
-	             OR nl.notified_at::date = CURRENT_DATE)
-	 WHERE candidate.reason IS NOT NULL
-	   AND nl.id IS NULL
-	 ORDER BY candidate.deadline_date, candidate.conference_id, candidate.dl_type
+	SELECT dt.fcm_token, dt.user_id::text, c.id, COALESCE(c.title, ''), dl.type, dl.day
+	  FROM device_tokens dt
+	  JOIN bookmarks b ON b.user_id = dt.user_id
+	  JOIN conferences c ON c.id = b.conference_id` + deadlineJoins + `
+	 CROSS JOIN LATERAL (VALUES
+	       ('abstract', ` + abstractDeadline + `),
+	       ('full_paper', ` + fullPaperDeadline + `)) AS dl(type, day)
+	 WHERE dl.day >= CURRENT_DATE
+	   AND NOT EXISTS (
+	       SELECT 1 FROM notification_log nl
+	        WHERE nl.user_id = dt.user_id AND nl.conference_id = c.id
+	          AND nl.deadline_type = dl.type AND nl.deadline_date = dl.day)
+	 ORDER BY dl.day, c.id, dl.type
 `
 
 func bookmarkTargets(ctx context.Context, db store.DB) ([]bookmarkTarget, error) {
@@ -70,7 +46,7 @@ func bookmarkTargets(ctx context.Context, db store.DB) ([]bookmarkTarget, error)
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (bookmarkTarget, error) {
 		var t bookmarkTarget
 		err := row.Scan(&t.FCMToken, &t.UserID, &t.Alert.ConferenceID, &t.Alert.Title,
-			&t.Alert.DeadlineType, &t.Alert.DeadlineDate, &t.Alert.Reason)
+			&t.Alert.DeadlineType, &t.Alert.DeadlineDate)
 		return t, err
 	})
 }
@@ -95,7 +71,7 @@ func (s *Server) queueBookmarkAlerts(ctx context.Context) (map[string]any, error
 			return false, err
 		}
 		if len(targets) == 0 {
-			result["message"] = "No approaching or changed deadlines"
+			result["message"] = "No new deadlines"
 			return false, nil
 		}
 		pushes, alerts := groupBookmarkAlerts(targets)
@@ -124,7 +100,7 @@ func groupBookmarkAlerts(targets []bookmarkTarget) ([]store.Push, []store.Notifi
 			alertsByUser[t.UserID] = append(alertsByUser[t.UserID], t.Alert)
 			entries = append(entries, store.NotificationEntry{
 				UserID: t.UserID, ConferenceID: t.Alert.ConferenceID, DeadlineType: t.Alert.DeadlineType,
-				DeadlineDate: t.Alert.DeadlineDate, Reason: t.Alert.Reason,
+				DeadlineDate: t.Alert.DeadlineDate,
 			})
 		}
 	}

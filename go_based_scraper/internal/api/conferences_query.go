@@ -20,6 +20,9 @@ type conferenceRow struct {
 	description       string
 	abstractDeadline  string
 	fullPaperDeadline string
+	// The dates first announced, when the deadline has moved since.
+	abstractPrevious  string
+	fullPaperPrevious string
 }
 
 // The two submission deadlines: the conference_deadlines row the scraper keeps
@@ -38,7 +41,9 @@ const conferenceSelect = `
 	       COALESCE(c.website, ''), COALESCE(c.city, ''), COALESCE(c.organizer, ''),
 	       COALESCE(c.category, ''), COALESCE(c.description, ''),
 	       COALESCE(to_char(` + abstractDeadline + `, 'YYYY-MM-DD'), ''),
-	       COALESCE(to_char(` + fullPaperDeadline + `, 'YYYY-MM-DD'), '')
+	       COALESCE(to_char(` + fullPaperDeadline + `, 'YYYY-MM-DD'), ''),
+	       COALESCE(to_char(NULLIF(COALESCE(cd_abs.deadline_previous, c.abstract_deadline_previous), ` + abstractDeadline + `), 'YYYY-MM-DD'), ''),
+	       COALESCE(to_char(NULLIF(COALESCE(cd_full.deadline_previous, c.full_paper_deadline_previous), ` + fullPaperDeadline + `), 'YYYY-MM-DD'), '')
 	FROM conferences c` + deadlineJoins
 
 const deadlineJoins = `
@@ -104,7 +109,7 @@ func (s *Server) queryConferences(ctx context.Context, clauses string, args ...a
 		var c conferenceRow
 		err := row.Scan(&c.id, &c.title, &c.dateStart, &c.dateEnd, &c.website,
 			&c.city, &c.organizer, &c.category, &c.description,
-			&c.abstractDeadline, &c.fullPaperDeadline)
+			&c.abstractDeadline, &c.fullPaperDeadline, &c.abstractPrevious, &c.fullPaperPrevious)
 		return c, err
 	})
 }

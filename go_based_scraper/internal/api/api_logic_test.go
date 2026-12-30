@@ -18,8 +18,7 @@ import (
 	gz "compress/gzip"
 )
 
-// daysFromNow returns a time `n` days from now at the same wall-clock time, so
-// daysUntil (which truncates to 24h boundaries) returns exactly n.
+// daysFromNow returns the time n days from now.
 func daysFromNow(n int) time.Time {
 	return time.Now().UTC().Add(time.Duration(n) * 24 * time.Hour)
 }
@@ -42,96 +41,42 @@ func TestShortTitle(t *testing.T) {
 	}
 }
 
-func TestDaysUntil(t *testing.T) {
-	cases := []struct {
-		d    time.Time
-		want int
-	}{
-		{daysFromNow(0), 0},
-		{daysFromNow(1), 1},
-		{daysFromNow(5), 5},
-		{daysFromNow(-1), -1},
+func TestAlertBody(t *testing.T) {
+	day := time.Date(2027, 4, 20, 0, 0, 0, 0, time.UTC)
+	body, data := alertBody([]Alert{{ConferenceID: 42, Title: "ConfX", DeadlineType: "full_paper", DeadlineDate: day}})
+	if body != "ConfX: full paper deadline is now 20 Apr 2027" {
+		t.Errorf("one alert = %q", body)
 	}
-	for _, c := range cases {
-		if got := daysUntil(c.d); got != c.want {
-			t.Errorf("daysUntil(%v) = %d, want %d", c.d, got, c.want)
+	if data["conference_id"] != "42" || data["screen"] != "calendar" || data["type"] != "deadline_change" {
+		t.Errorf("one alert, data = %v", data)
+	}
+	many := []Alert{{Title: "A"}, {Title: "B"}, {Title: "C"}, {Title: "D"}, {Title: "E"}}
+	for n, want := range map[int]string{2: "New deadlines: A, B", 3: "New deadlines: A, B, C", 5: "New deadlines: A, B, C +2"} {
+		body, data := alertBody(many[:n])
+		if body != want || data["screen"] != "upcoming" {
+			t.Errorf("%d alerts = %q %v, want %q", n, body, data, want)
 		}
 	}
 }
 
-func TestAlertBodySingle(t *testing.T) {
-	// changed supersedes and gets its own copy.
-	body, data := alertBody([]Alert{{ConferenceID: 42, Title: "ConfX", DeadlineType: "full_paper", Reason: "changed", DeadlineDate: daysFromNow(3)}})
-	if body != "Deadline updated for ConfX" {
-		t.Errorf("changed body = %q", body)
+// TestPingAndLog: /ping needs no database, and the log never shows a push token.
+func TestPingAndLog(t *testing.T) {
+	for _, path := range []string{"/ping", "/api/v1/ping"} {
+		rr := httptest.NewRecorder()
+		NewServer(nil).Handler().ServeHTTP(rr, httptest.NewRequest("GET", path, nil))
+		if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"ok":true}` {
+			t.Errorf("GET %s = %d %s", path, rr.Code, rr.Body)
+		}
 	}
-	if data["conference_id"] != "42" || data["screen"] != "calendar" || data["type"] != "deadline_change" {
-		t.Errorf("changed data = %v", data)
-	}
-
-	// urgent_24h.
-	body, _ = alertBody([]Alert{{Title: "ConfY", Reason: "urgent_24h"}})
-	if body != "⏰ Deadline tomorrow — ConfY — submit now" {
-		t.Errorf("urgent body = %q", body)
-	}
-
-	// approaching: today / tomorrow / future.
-	body, _ = alertBody([]Alert{{Title: "TZ", Reason: "approaching", DeadlineDate: daysFromNow(0)}})
-	if body != "Today — TZ deadline" {
-		t.Errorf("today body = %q", body)
-	}
-	body, _ = alertBody([]Alert{{Title: "TT", DeadlineType: "full_paper", Reason: "approaching", DeadlineDate: daysFromNow(1)}})
-	if body != "Tomorrow — TT — full paper" {
-		t.Errorf("tomorrow body = %q", body)
-	}
-	body, _ = alertBody([]Alert{{Title: "TF", DeadlineType: "abstract", Reason: "approaching", DeadlineDate: daysFromNow(5)}})
-	if body != "TF — abstract due in 5d" {
-		t.Errorf("future body = %q", body)
-	}
-}
-
-func TestAlertBodyMulti(t *testing.T) {
-	// Two urgent alerts group with the urgent copy.
-	body, data := alertBody([]Alert{
-		{Title: "A", Reason: "urgent_24h"},
-		{Title: "B", Reason: "urgent_24h"},
-	})
-	if body != "⏰ 2 deadline(s) tomorrow — A, B" {
-		t.Errorf("urgent multi body = %q", body)
-	}
-	if data["screen"] != "upcoming" {
-		t.Errorf("urgent multi screen = %q", data["screen"])
-	}
-
-	// Three approaching: plain list, no suffix.
-	body, _ = alertBody([]Alert{
-		{Title: "A", Reason: "approaching"},
-		{Title: "B", Reason: "approaching"},
-		{Title: "C", Reason: "approaching"},
-	})
-	if body != "Deadlines approaching: A, B, C" {
-		t.Errorf("approaching multi body = %q", body)
-	}
-
-	// Two approaching: must not panic on the [:3] slice.
-	body, _ = alertBody([]Alert{
-		{Title: "A", Reason: "approaching"},
-		{Title: "B", Reason: "approaching"},
-	})
-	if body != "Deadlines approaching: A, B" {
-		t.Errorf("approaching two body = %q", body)
-	}
-
-	// Five approaching: first three names plus +N suffix.
-	body, _ = alertBody([]Alert{
-		{Title: "A", Reason: "approaching"},
-		{Title: "B", Reason: "approaching"},
-		{Title: "C", Reason: "approaching"},
-		{Title: "D", Reason: "approaching"},
-		{Title: "E", Reason: "approaching"},
-	})
-	if body != "Deadlines approaching: A, B, C +2" {
-		t.Errorf("approaching +N body = %q", body)
+	for path, want := range map[string]string{
+		"/me/devices/abc:APA91b": "/me/devices/...",
+		"/api/v1/me/devices/abc": "/api/v1/me/devices/...",
+		"/me/devices":            "/me/devices",
+		"/conferences/upcoming":  "/conferences/upcoming",
+	} {
+		if got := loggedPath(path); got != want {
+			t.Errorf("loggedPath(%q) = %q, want %q", path, got, want)
+		}
 	}
 }
 
@@ -363,7 +308,7 @@ func TestConferenceMappingNullFields(t *testing.T) {
 	// null deadlines and status.
 	list := conferenceListJSON(tba, nil)
 	b, _ := json.Marshal(list)
-	for _, field := range []string{"abstract_deadline", "full_paper_deadline", "start_date", "end_date", "website", "location", "organizer", "category", "description", "status", "bookmarked"} {
+	for _, field := range []string{"abstract_deadline", "full_paper_deadline", "abstract_deadline_previous", "full_paper_deadline_previous", "start_date", "end_date", "website", "location", "organizer", "category", "description", "status", "bookmarked"} {
 		if !strings.Contains(string(b), `"`+field+`":null`) {
 			t.Errorf("list read: field %q should be JSON null, got %s", field, b)
 		}
@@ -421,15 +366,15 @@ func TestMonthRange(t *testing.T) {
 // TestGroupBookmarkAlerts: a user with two alerts and two devices gets one push
 // per device, not one per alert and device, and each alert is logged once.
 func TestGroupBookmarkAlerts(t *testing.T) {
-	a := Alert{ConferenceID: 1, Title: "A", DeadlineType: "abstract", Reason: "approaching"}
-	b := Alert{ConferenceID: 2, Title: "B", DeadlineType: "abstract", Reason: "approaching"}
+	a := Alert{ConferenceID: 1, Title: "A", DeadlineType: "abstract"}
+	b := Alert{ConferenceID: 2, Title: "B", DeadlineType: "abstract"}
 	pushes, entries := groupBookmarkAlerts([]bookmarkTarget{
 		{"phone", "u1", a}, {"tablet", "u1", a}, {"phone", "u1", b}, {"tablet", "u1", b}, {"other", "u2", b},
 	})
 	if len(pushes) != 3 || len(entries) != 3 {
 		t.Fatalf("%d pushes and %d log entries, want 3 and 3", len(pushes), len(entries))
 	}
-	if pushes[0].Body != "Deadlines approaching: A, B" || pushes[0].Body != pushes[1].Body {
+	if pushes[0].Body != "New deadlines: A, B" || pushes[0].Body != pushes[1].Body {
 		t.Errorf("bodies = %q, %q", pushes[0].Body, pushes[1].Body)
 	}
 }

@@ -69,7 +69,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 		mux.HandleFunc(method+" "+path, h)
 		mux.HandleFunc(method+" /api/v1"+path, h)
 	}
-	route("GET /health", nil, s.handleHealth) // the host polls it; only guard applies
+	route("GET /ping", nil, handlePing) // polled, so only guard applies, as for /health
+	route("GET /health", nil, s.handleHealth)
 
 	route("POST /auth/login", s.login, s.handleLogin)
 	route("POST /auth/logout", s.write, s.authMiddleware(s.handleLogout))

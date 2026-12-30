@@ -9,28 +9,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// NotificationEntry is one alert a user is being sent.
+// NotificationEntry is one deadline a user is being told about.
 type NotificationEntry struct {
 	UserID       string
 	ConferenceID int
 	DeadlineType string
 	DeadlineDate time.Time
-	Reason       string
-}
-
-// logNotification adds one entry to the batch. A 'changed' alert supersedes the
-// 'approaching' one for the same deadline, so the user is not told twice. An
-// 'approaching' alert repeats daily, so a repeat moves notified_at to now.
-func logNotification(batch *pgx.Batch, e NotificationEntry) {
-	if e.Reason == "changed" {
-		batch.Queue("DELETE FROM notification_log WHERE user_id = $1 AND conference_id = $2 "+
-			"AND deadline_type = $3 AND reason = 'approaching'",
-			e.UserID, e.ConferenceID, e.DeadlineType)
-	}
-	batch.Queue("INSERT INTO notification_log (user_id, conference_id, deadline_type, deadline_date, reason) "+
-		"VALUES ($1, $2, $3, $4, $5) "+
-		"ON CONFLICT (user_id, conference_id, deadline_type, reason, deadline_date) DO UPDATE SET notified_at = now()",
-		e.UserID, e.ConferenceID, e.DeadlineType, e.DeadlineDate, e.Reason)
 }
 
 // Push is one notification for one device.
@@ -51,7 +35,9 @@ func EnqueuePushes(ctx context.Context, db DB, pushes []Push, alerts []Notificat
 			push.Kind, push.Title, push.Body, push.Data, push.DeviceToken)
 	}
 	for _, alert := range alerts {
-		logNotification(batch, alert)
+		batch.Queue("INSERT INTO notification_log (user_id, conference_id, deadline_type, deadline_date, reason) "+
+			"VALUES ($1, $2, $3, $4, 'changed') ON CONFLICT DO NOTHING",
+			alert.UserID, alert.ConferenceID, alert.DeadlineType, alert.DeadlineDate)
 	}
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		return tx.SendBatch(ctx, batch).Close()
