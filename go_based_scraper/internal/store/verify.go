@@ -42,14 +42,19 @@ func LoadVerificationRows(ctx context.Context, p *Pool, windowDays int) ([]Verif
 
 // LoadWeeklyRows returns saved conferences that no other check would open again
 // and that were last opened over a week ago, longest wait first:
-//   - no deadline announced yet, until one is found or the conference starts
-//     (QPAIN 2027 was saved before its deadline and never announced);
+//   - no open deadline and not started yet: the deadline may still be announced
+//     (QPAIN 2027 was saved before its deadline and never announced), or the
+//     conference postponed with a new one long after the old one passed;
 //   - an open deadline after the conference itself, which cannot be right: the
 //     conference was postponed (AICBM 2026 became ICEDBR 2027).
+//
+// Without a conference date nothing says when to stop, so one whose deadline
+// passed over a year ago is left alone.
 func LoadWeeklyRows(ctx context.Context, p *Pool, limit int) ([]VerificationRow, error) {
 	return verificationRows(ctx, p, `
-		WHERE ((abstract_deadline IS NULL AND full_paper_deadline IS NULL
-		        AND (date_start IS NULL OR date_start > CURRENT_DATE))
+		WHERE ((COALESCE(GREATEST(abstract_deadline, full_paper_deadline) < CURRENT_DATE, TRUE)
+		        AND (date_start > CURRENT_DATE OR (date_start IS NULL AND
+		             COALESCE(GREATEST(abstract_deadline, full_paper_deadline) > CURRENT_DATE - 365, TRUE))))
 		    OR (GREATEST(abstract_deadline, full_paper_deadline) >= CURRENT_DATE
 		        AND GREATEST(abstract_deadline, full_paper_deadline) > COALESCE(date_end, date_start)))
 		  AND COALESCE(deadline_last_verified, created_at) <= NOW() - INTERVAL '7 days'

@@ -68,3 +68,58 @@ func TestRecheckCoversDigest(t *testing.T) {
 		}
 	}
 }
+
+// The weekly check opens every conference that has not started and has no open
+// deadline, and one whose open deadline falls after the conference itself.
+func TestWeeklyCheckSelection(t *testing.T) {
+	ctx := context.Background()
+	p := testPool(t)
+	t.Cleanup(p.Close)
+	day := func(n int) any { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
+	want := map[string]bool{}
+	for _, c := range []struct {
+		name                       string
+		start, abstract, fullPaper any
+		checkedDaysAgo             int
+		weekly                     bool
+	}{
+		{"no deadline yet", day(60), nil, nil, 8, true},
+		{"no dates at all", nil, nil, nil, 8, true},
+		{"deadline passed long ago", day(60), day(-50), day(-45), 8, true},
+		{"abstract passed, full paper unknown", day(60), day(-50), nil, 8, true},
+		{"deadline after the conference", day(-33), nil, day(111), 8, true},
+		{"checked this week", day(60), nil, nil, 6, false},
+		{"deadline open", day(90), day(-50), day(45), 8, false},
+		{"due today", day(90), nil, day(0), 8, false},
+		{"started", day(-1), day(-50), nil, 8, false},
+		{"starts today", day(0), nil, nil, 8, false},
+		{"no conference date, passed", nil, day(-50), nil, 8, true},
+		{"no conference date, passed over a year ago", nil, day(-400), nil, 8, false},
+	} {
+		site := "https://weekly.example/" + c.name
+		res, err := SaveConference(ctx, p, map[string]any{"title": c.name, "website": site,
+			"date_start": c.start, "abstract_deadline": c.abstract, "full_paper_deadline": c.fullPaper}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = p.Exec(context.Background(), "DELETE FROM conferences WHERE id=$1", res.ConfID) })
+		if _, err := p.Exec(ctx, "UPDATE conferences SET deadline_last_verified = NOW() - make_interval(days => $2) WHERE id = $1",
+			res.ConfID, c.checkedDaysAgo); err != nil {
+			t.Fatal(err)
+		}
+		want[site] = c.weekly
+	}
+	rows, err := LoadWeeklyRows(ctx, p, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, r := range rows {
+		got[r.Website] = true
+	}
+	for site, weekly := range want {
+		if got[site] != weekly {
+			t.Errorf("%s: weekly = %v, want %v", site, got[site], weekly)
+		}
+	}
+}
