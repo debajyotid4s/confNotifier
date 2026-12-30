@@ -160,9 +160,6 @@ func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, 
 	}
 	// Dedup by website / identity.
 	reported := asString(result["website"])
-	if reported == "" {
-		reported = url
-	}
 	existingID := cp.index.FindByIdentityArgs(
 		asString(result["title"]), asString(result["date_start"]), reported,
 		deadlineValues(conf.ExtractedDeadlines(result)),

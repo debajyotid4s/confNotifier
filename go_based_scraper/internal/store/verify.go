@@ -40,35 +40,48 @@ func LoadVerificationRows(ctx context.Context, p *Pool, windowDays int) ([]Verif
 		ORDER BY date_start ASC`)
 }
 
-// LoadUndatedRows returns saved conferences that have not announced any deadline
-// and were last opened over a week ago, longest wait first. They are the one
-// exception to "a visited link is never opened again": without it their deadline
-// would never be seen. It ends when a deadline is found or the conference starts.
-func LoadUndatedRows(ctx context.Context, p *Pool, limit int) ([]VerificationRow, error) {
+// LoadWeeklyRows returns saved conferences that no other check would open again
+// and that were last opened over a week ago, longest wait first:
+//   - no deadline announced yet, until one is found or the conference starts
+//     (QPAIN 2027 was saved before its deadline and never announced);
+//   - an open deadline after the conference itself, which cannot be right: the
+//     conference was postponed (AICBM 2026 became ICEDBR 2027).
+func LoadWeeklyRows(ctx context.Context, p *Pool, limit int) ([]VerificationRow, error) {
 	return verificationRows(ctx, p, `
-		WHERE abstract_deadline IS NULL AND full_paper_deadline IS NULL
-		  AND (date_start IS NULL OR date_start > CURRENT_DATE)
+		WHERE ((abstract_deadline IS NULL AND full_paper_deadline IS NULL
+		        AND (date_start IS NULL OR date_start > CURRENT_DATE))
+		    OR (GREATEST(abstract_deadline, full_paper_deadline) >= CURRENT_DATE
+		        AND GREATEST(abstract_deadline, full_paper_deadline) > COALESCE(date_end, date_start)))
 		  AND COALESCE(deadline_last_verified, created_at) <= NOW() - INTERVAL '7 days'
 		ORDER BY COALESCE(deadline_last_verified, created_at)
 		LIMIT `+strconv.Itoa(limit))
 }
 
-// MarkDeadlineChecked records that a conference without a deadline was opened, and
-// fills in its dates when the page now gives them. Stored dates are never replaced.
-func MarkDeadlineChecked(ctx context.Context, p *Pool, id int, start, end any) error {
+// MarkDeadlineChecked records when a conference's page was last opened.
+func MarkDeadlineChecked(ctx context.Context, p *Pool, id int) error {
 	if _, err := p.Exec(ctx, "UPDATE conferences SET deadline_last_verified = NOW() WHERE id = $1", id); err != nil {
 		return fmt.Errorf("mark conference %d checked: %w", id, err)
 	}
-	if start == nil {
-		return nil
-	}
-	_, err := p.Exec(ctx, "UPDATE conferences c SET date_start = $2::date, date_end = COALESCE(c.date_end, $3::date), "+
-		"updated_at = NOW() WHERE c.id = $1 AND c.date_start IS NULL AND NOT EXISTS (SELECT 1 FROM conferences o "+
-		"WHERE o.id <> c.id AND o.website = c.website AND o.date_start = $2::date)", id, start, end)
-	if err != nil {
-		return fmt.Errorf("fill dates of conference %d: %w", id, err)
-	}
 	return nil
+}
+
+// UpdateConferenceDates stores the dates its page now gives, and the title too
+// when the conference moved, since a postponed one is often renamed. It reports
+// whether anything changed. The row is left alone when another one already has
+// that website and date.
+func UpdateConferenceDates(ctx context.Context, p *Pool, id int, title string, start, end any) (bool, error) {
+	tag, err := p.Exec(ctx, "UPDATE conferences c SET "+
+		"title = CASE WHEN c.date_start <> $2::date THEN COALESCE(NULLIF($4, ''), c.title) ELSE c.title END, "+
+		"date_end = CASE WHEN c.date_start <> $2::date THEN $3::date ELSE COALESCE($3::date, c.date_end) END, "+
+		"date_start = $2::date, updated_at = NOW() "+
+		"WHERE c.id = $1 AND (c.date_start IS DISTINCT FROM $2::date "+
+		"OR ($3::date IS NOT NULL AND c.date_end IS DISTINCT FROM $3::date)) "+
+		"AND NOT EXISTS (SELECT 1 FROM conferences o WHERE o.id <> c.id AND o.website = c.website "+
+		"AND o.date_start = $2::date)", id, start, end, title)
+	if err != nil {
+		return false, fmt.Errorf("update dates of conference %d: %w", id, err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 // verificationRows loads the conferences selected by a WHERE clause.

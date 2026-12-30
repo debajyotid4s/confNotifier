@@ -49,7 +49,7 @@ func (d *Discovery) claimEdition(url string, year int) {
 		d.live = append(d.live, itoa(year)+" is new")
 		d.claim(editionKey(url, year))
 	} else {
-		d.live = append(d.live, itoa(year)+" already tracked")
+		d.live = append(d.live, itoa(year)+" already visited")
 	}
 }
 
@@ -57,7 +57,7 @@ func (d *Discovery) claimEdition(url string, year int) {
 func (d *Discovery) isNewEdition(url string, year int) bool {
 	key := editionKey(url, year)
 	// A visit recorded without a year covers the editions up to its own year,
-	// so nothing already tracked is opened again.
+	// so nothing already visited is opened again.
 	if visitedYear, ok := d.visited[canonical(url)]; ok && key != url && year <= visitedYear {
 		return false
 	}

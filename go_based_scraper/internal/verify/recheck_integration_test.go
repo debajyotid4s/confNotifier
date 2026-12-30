@@ -203,3 +203,55 @@ func TestUndatedConferenceReopenedWeekly(t *testing.T) {
 		t.Error("the conference is not waiting to be announced with its new dates")
 	}
 }
+
+// AICBM 2026 (27 November 2026) became ICEDBR 2027 (17-18 June 2027). Only its
+// deadline was updated, leaving one after the conference: such a row is opened
+// again and gets its new date and name, without a post.
+func TestPostponedConferenceIsCorrected(t *testing.T) {
+	if os.Getenv("TEST_DATABASE_URL") == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	p, err := store.NewPool(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
+	const site = "https://postponed.example/"
+	res, err := store.SaveConference(ctx, p, map[string]any{"title": "AICBM 2026", "website": site, "raw_source": site,
+		"date_start": day(-33), "date_end": day(-32), "full_paper_deadline": day(111)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = p.Exec(context.Background(), "DELETE FROM conferences WHERE id = $1", res.ConfID) })
+	if _, err := p.Exec(ctx, "UPDATE conferences SET created_at = NOW() - INTERVAL '60 days' WHERE id = $1", res.ConfID); err != nil {
+		t.Fatal(err)
+	}
+	ext := &fakeExtractor{only: site, byURL: map[string]extract.ExtractResult{site: {
+		"is_conference": true, "confidence": 0.9, "title": "ICEDBR 2027",
+		"date_start": day(169), "date_end": day(170), "full_paper_deadline": day(111)}}}
+	poster := &fakePoster{}
+	for i := 0; i < 2; i++ {
+		if _, err := New(p, ext, poster, nil).Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var title, start, end, deadline string
+	if err := p.QueryRow(ctx, "SELECT title, date_start::text, date_end::text, full_paper_deadline::text FROM conferences WHERE id = $1",
+		res.ConfID).Scan(&title, &start, &end, &deadline); err != nil {
+		t.Fatal(err)
+	}
+	if title != "ICEDBR 2027" || start != day(169) || end != day(170) || deadline != day(111) {
+		t.Errorf("stored %q %s to %s, deadline %s", title, start, end, deadline)
+	}
+	opened := 0
+	for _, u := range ext.calls {
+		if u == site {
+			opened++
+		}
+	}
+	if opened != 1 || len(poster.posts) != 0 {
+		t.Errorf("opened %d time(s), posts %q; want once and none", opened, poster.posts)
+	}
+}

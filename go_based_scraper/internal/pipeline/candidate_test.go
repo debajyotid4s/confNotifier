@@ -102,6 +102,19 @@ func TestProcessSaved(t *testing.T) {
 	}
 }
 
+// A website the model made up is never saved: the page it was read from is.
+func TestProcessReplacesInventedWebsite(t *testing.T) {
+	fs := &fakeStore{}
+	cp := newTestProcessor(fs, &fakeExtractor{cond: true, conf: true, text: "A conference in Dhaka"})
+	const source = "https://iconf2027.kuet.ac.bd/cfp"
+	if _, outcome := cp.Process(context.Background(), source); outcome != Saved || len(fs.saved) != 1 {
+		t.Fatalf("outcome = %v, saved %d", outcome, len(fs.saved))
+	}
+	if got := fs.saved[0]["website"]; got != source {
+		t.Errorf("saved website = %v, want %s", got, source)
+	}
+}
+
 func TestProcessNotConference(t *testing.T) {
 	fe := &fakeExtractor{cond: false}
 	cp := newTestProcessor(&fakeStore{}, fe)

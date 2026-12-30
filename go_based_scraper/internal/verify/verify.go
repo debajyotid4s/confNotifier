@@ -18,9 +18,9 @@ import (
 // VerifyWindowDays is how far ahead a conference is re-verified.
 const VerifyWindowDays = 30
 
-// maxUndated bounds how many conferences without a deadline are opened per recheck,
+// maxWeekly bounds how many conferences of the weekly check are opened per recheck,
 // so they never use up the model quota the tracked ones need.
-const maxUndated = 5
+const maxWeekly = 5
 
 // Extractor re-extracts a conference page into a structured result.
 type Extractor interface {
@@ -69,13 +69,15 @@ func (v *Verifier) Run(ctx context.Context) (int, error) {
 		}
 	}
 	tracked := v.checked
-	undated, err := store.LoadUndatedRows(ctx, v.pool, maxUndated)
+	weekly, err := store.LoadWeeklyRows(ctx, v.pool, maxWeekly)
 	if err != nil {
 		fmt.Printf("deadline_verification: %v\n", err)
 	}
-	for i := range undated {
-		if err := v.checkUndated(ctx, undated[i]); err != nil {
-			fmt.Printf("deadline_verification: error processing %s: %v\n", undated[i].Website, err)
+	for i := range weekly {
+		n, err := v.processRow(ctx, weekly[i])
+		sent += n
+		if err != nil {
+			fmt.Printf("deadline_verification: error processing %s: %v\n", weekly[i].Website, err)
 		}
 	}
 	if tracked == 0 && len(rows) > 0 {
@@ -84,50 +86,35 @@ func (v *Verifier) Run(ctx context.Context) (int, error) {
 		fmt.Printf("deadline_verification: none of %d conference(s) could be checked, trying again next run\n", len(rows))
 		return sent, nil
 	}
-	fmt.Printf("deadline_verification: checked %d of %d tracked conference(s), %d without a deadline\n", tracked, len(rows), len(undated))
+	fmt.Printf("deadline_verification: checked %d of %d tracked conference(s), %d in the weekly check\n", tracked, len(rows), len(weekly))
 	_ = store.MarkVerificationDone(ctx, v.pool)
 	return sent, nil
 }
 
-// checkUndated opens a conference that had no deadline yet. A deadline found now is
-// only saved: the announcement of a new conference and the daily digest pick it up.
-// An address that could not be read is tried again at the next recheck; one that
-// was read waits a week.
-func (v *Verifier) checkUndated(ctx context.Context, row store.VerificationRow) error {
-	result, usedURL, err := v.reExtract(ctx, row, nil)
-	if result == nil {
-		if err != nil {
-			return err
-		}
-		return store.MarkDeadlineChecked(ctx, v.pool, row.ID, nil, nil)
-	}
-	if err := store.MarkDeadlineChecked(ctx, v.pool, row.ID, result["date_start"], result["date_end"]); err != nil {
-		return err
-	}
-	updates, _ := diffDeadlines(result, nil, usedURL)
-	for _, u := range updates {
-		if err := store.ApplyDeadlineUpdate(ctx, v.pool, row.ID, u.typ, u.date, u.label); err != nil {
-			return err
-		}
-		fmt.Printf("deadline_verification: %s — first deadline found: %s %s\n", usedURL, u.label, u.date)
-	}
-	if len(updates) == 0 {
-		fmt.Printf("deadline_verification: %s — no deadline announced yet, looking again in a week\n", usedURL)
-	}
-	return nil
-}
-
 func (v *Verifier) now() time.Time { return v.nowf() }
 
+// processRow opens one conference and stores what its page says now. A moved deadline
+// is announced while it is open. A first deadline is only saved: the announcement of
+// a new conference and the daily digest pick it up.
 func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (int, error) {
 	stored := storedMap(row)
 	result, usedURL, err := v.reExtract(ctx, row, stored)
 	if err != nil || result == nil {
 		fmt.Printf("deadline_verification: could not re-extract %s (raw_source=%q, website=%q) — "+
 			"deadline changes may be missed, will retry next run\n", row.Title, row.RawSource, row.Website)
+		if err == nil {
+			// The page was read and is of no use: a weekly check waits its week.
+			return 0, store.MarkDeadlineChecked(ctx, v.pool, row.ID)
+		}
 		return 0, nil
 	}
 	v.checked++
+	if err := store.MarkDeadlineChecked(ctx, v.pool, row.ID); err != nil {
+		return 0, err
+	}
+	if err := v.updateDates(ctx, &row, result); err != nil {
+		return 0, err
+	}
 	if moved := usedURL != row.Website && usedURL != row.RawSource; moved {
 		fmt.Printf("deadline_verification: %s moved from %s to %s\n", row.Title, row.Website, usedURL)
 		if err := store.MoveConferenceWebsite(ctx, v.pool, row.ID, usedURL); err != nil {
@@ -141,6 +128,10 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 			"the page may have been restructured — check manually\n", row.Title, had)
 	}
 	updates, changes := diffDeadlines(result, stored, usedURL)
+	if len(updates) == 0 && len(stored) == 0 {
+		fmt.Printf("deadline_verification: %s — no deadline announced yet, looking again in a week\n", row.Website)
+		return 0, nil
+	}
 	if len(updates) == 0 {
 		fmt.Printf("deadline_verification: %s — no change\n", row.Website)
 		return 0, nil
@@ -149,6 +140,9 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 	for _, u := range updates {
 		if err := store.ApplyDeadlineUpdate(ctx, v.pool, row.ID, u.typ, u.date, u.label); err != nil {
 			return sent, err
+		}
+		if stored[u.typ] == nil {
+			fmt.Printf("deadline_verification: %s — first deadline found: %s %s\n", usedURL, u.label, u.date)
 		}
 	}
 	open := stillOpen(changes, v.now())
@@ -166,13 +160,31 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 	return sent, nil
 }
 
-// reExtract tries raw_source before website: raw_source is the page we
-// actually scraped, while website is the URL the model reported and is often a
-// landing page without dates. The first result that is a conference wins, so an
-// inconclusive or failing first URL does not hide a real extraction on the
-// second. Mirrors scraper/verifier/extract._re_extract.
+// updateDates stores the conference dates the page gives now, for a conference that
+// was postponed or had none yet.
+func (v *Verifier) updateDates(ctx context.Context, row *store.VerificationRow, result extract.ExtractResult) error {
+	if result["date_start"] == nil {
+		return nil
+	}
+	title, _ := result["title"].(string)
+	changed, err := store.UpdateConferenceDates(ctx, v.pool, row.ID, title, result["date_start"], result["date_end"])
+	if err != nil || !changed {
+		return err
+	}
+	fmt.Printf("deadline_verification: %s — conference dates are now %v to %v\n", row.Title, result["date_start"], result["date_end"])
+	if row.DateStart != nil && *row.DateStart != result["date_start"] && title != "" {
+		row.Title = title
+	}
+	return nil
+}
+
+// reExtract reads the page the conference was found on (raw_source) and its website,
+// and combines them: either may be a landing page without dates or a notice nobody
+// updated. A failing or inconclusive page never hides the other one.
 func (v *Verifier) reExtract(ctx context.Context, row store.VerificationRow, stored map[string]any) (extract.ExtractResult, string, error) {
 	var firstErr error
+	var merged extract.ExtractResult
+	var usedURL string
 	for _, url := range candidateURLs(row.RawSource, row.Website) {
 		text, err := v.extract.Extract(ctx, url)
 		if err != nil {
@@ -187,10 +199,22 @@ func (v *Verifier) reExtract(ctx context.Context, row store.VerificationRow, sto
 			continue
 		}
 		reason := untrusted(row, result, v.now())
-		if reason == "" {
-			return result, url, nil
+		if reason != "" {
+			fmt.Printf("deadline_verification: inconclusive re-extraction at %s (%s)\n", url, reason)
+			continue
 		}
-		fmt.Printf("deadline_verification: inconclusive re-extraction at %s (%s)\n", url, reason)
+		if row.DateStart != nil && !ownPage(row, url) {
+			// A notice elsewhere may be out of date: it never changes known dates.
+			result["date_start"], result["date_end"] = nil, nil
+		}
+		if merged == nil {
+			merged, usedURL = result, url
+		} else {
+			usedURL = mergePage(merged, usedURL, result, url, v.now())
+		}
+	}
+	if merged != nil {
+		return merged, usedURL, nil
 	}
 	// Both known addresses are dead: the site may have moved to another host
 	// under the same name (icfmucc.netlify.app -> icfmucc.iiuc.ac.bd). Only a known
@@ -246,15 +270,16 @@ func siteName(row store.VerificationRow) string {
 }
 
 // candidateURLs returns the usable http(s) URLs in priority order, without
-// duplicates. A missing or non-http raw_source simply drops out.
+// duplicates: the same page with and without "www." or a final slash is read once.
 func candidateURLs(urls ...string) []string {
 	out := make([]string, 0, len(urls))
 	seen := map[string]bool{}
 	for _, u := range urls {
-		if u == "" || seen[u] || !isHTTPURL(u) {
+		key := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://"), "www."), "/")
+		if u == "" || seen[key] || !isHTTPURL(u) {
 			continue
 		}
-		seen[u] = true
+		seen[key] = true
 		out = append(out, u)
 	}
 	return out

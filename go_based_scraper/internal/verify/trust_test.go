@@ -19,6 +19,7 @@ func TestUntrusted(t *testing.T) {
 	}{
 		"same edition":    {extract.ExtractResult{"date_start": "2027-01-26"}, ""},
 		"postponed":       {extract.ExtractResult{"date_start": "2027-04-10"}, ""},
+		"postponed twice": {extract.ExtractResult{"date_start": "2027-08-16"}, ""},
 		"no date on page": {extract.ExtractResult{}, ""},
 		"next edition":    {extract.ExtractResult{"date_start": "2028-01-20"}, "another edition"},
 		"already over":    {extract.ExtractResult{"date_start": "2026-12-01"}, "past conference"},

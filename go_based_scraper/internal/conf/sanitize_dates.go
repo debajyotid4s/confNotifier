@@ -16,7 +16,8 @@ const isoDate = "2006-01-02"
 //  1. unparseable, placeholder or implausible-year values become nil
 //  2. date_end earlier than date_start is dropped
 //  3. when the quoted context shows several dates (a struck-through original
-//     beside its extension), the latest plausible one is the deadline
+//     beside its extension), the latest plausible one under this deadline's own
+//     label is the deadline
 //  4. a deadline after the conference ends is dropped as mislabelled
 //  5. full_paper before abstract is kept but reported
 //
@@ -64,7 +65,7 @@ func SanitizeDates(raw map[string]any, now time.Time) (map[string]any, []string)
 		field := typ + "_deadline"
 		deadline := take(field)
 		context, _ := raw[field+"_context"].(string)
-		if latest := latestEvidenceDate(deadline, context, now); latest.After(deadline) {
+		if latest := latestEvidenceDate(deadline, deadlineEvidence(typ, context), now); latest.After(deadline) {
 			was := "None"
 			if !deadline.IsZero() {
 				was = deadline.Format(isoDate)

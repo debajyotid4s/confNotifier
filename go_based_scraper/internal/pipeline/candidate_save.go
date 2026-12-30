@@ -32,7 +32,11 @@ func (cp *CandidateProcessor) doExtract(ctx context.Context, url string) (map[st
 	if err != nil {
 		return nil, err
 	}
-	return cp.extract.ExtractConferences(ctx, text, url, nil, cp.now(), cp.client)
+	result, err := cp.extract.ExtractConferences(ctx, text, url, nil, cp.now(), cp.client)
+	if result != nil {
+		result["website"] = conf.ConferenceWebsite(asString(result["website"]), url, text)
+	}
+	return result, err
 }
 
 func (cp *CandidateProcessor) saveAndNotify(ctx context.Context, url string, result map[string]any, existingID int) (string, Outcome) {

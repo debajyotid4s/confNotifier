@@ -11,9 +11,9 @@ import (
 	"confnotifier/internal/store"
 )
 
-// maxStartShift separates a postponed conference from its next edition: yearly
-// conferences are about twelve months apart.
-const maxStartShift = 183 * 24 * time.Hour
+// maxStartShift separates a postponed conference from its next edition. Yearly
+// editions are about twelve months apart; AICBM 2026 was postponed by almost seven.
+const maxStartShift = 300 * 24 * time.Hour
 
 // untrusted returns why a re-extraction must be ignored, or "" when it may be
 // used. When the page gives no conference date, the stored one judges its
