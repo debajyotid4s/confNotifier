@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"confnotifier/internal/conf"
 	"confnotifier/internal/extract"
 	"confnotifier/internal/store"
@@ -102,17 +104,9 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 		return 0, nil
 	}
 	v.checked++
-	if err := store.MarkDeadlineChecked(ctx, v.pool, row.ID); err != nil {
-		return 0, err
-	}
-	if err := v.updateDates(ctx, &row, result); err != nil {
-		return 0, err
-	}
-	if moved := usedURL != row.Website && usedURL != row.RawSource; moved {
+	moved := usedURL != row.Website && usedURL != row.RawSource
+	if moved {
 		fmt.Printf("deadline_verification: %s moved from %s to %s\n", row.Title, row.Website, usedURL)
-		if err := store.MoveConferenceWebsite(ctx, v.pool, row.ID, usedURL); err != nil {
-			fmt.Printf("deadline_verification: %v\n", err)
-		}
 	} else if usedURL != row.Website {
 		fmt.Printf("deadline_verification: re-extracted %s via %s\n", row.Title, usedURL)
 	}
@@ -121,6 +115,31 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 			"the page may have been restructured — check manually\n", row.Title, had)
 	}
 	updates, changes := diffDeadlines(result, stored, usedURL)
+	// What the page says is saved together: a postponed conference never shows its
+	// new dates with the old deadline, and one that could not be saved is not marked
+	// as checked, so the next run tries again.
+	err = v.pool.InTx(ctx, func(tx pgx.Tx) error {
+		if err := store.MarkDeadlineChecked(ctx, tx, row.ID); err != nil {
+			return err
+		}
+		if err := updateDates(ctx, tx, &row, result); err != nil {
+			return err
+		}
+		if moved {
+			if err := store.MoveConferenceWebsite(ctx, tx, row.ID, usedURL); err != nil {
+				return err
+			}
+		}
+		for _, u := range updates {
+			if err := store.ApplyDeadlineUpdate(ctx, tx, row.ID, u.typ, u.date, u.label); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
 	if len(updates) == 0 && len(stored) == 0 {
 		fmt.Printf("deadline_verification: %s — no deadline announced yet, looking again in a week\n", row.Website)
 		return 0, nil
@@ -129,15 +148,12 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 		fmt.Printf("deadline_verification: %s — no change\n", row.Website)
 		return 0, nil
 	}
-	sent := 0
 	for _, u := range updates {
-		if err := store.ApplyDeadlineUpdate(ctx, v.pool, row.ID, u.typ, u.date, u.label); err != nil {
-			return sent, err
-		}
 		if stored[u.typ] == nil {
 			fmt.Printf("deadline_verification: %s — first deadline found: %s %s\n", usedURL, u.label, u.date)
 		}
 	}
+	sent := 0
 	open := stillOpen(changes, v.now())
 	if len(open) < len(changes) {
 		fmt.Printf("deadline_verification: %s — new deadline already passed, saved but not announced\n", usedURL)
@@ -155,12 +171,12 @@ func (v *Verifier) processRow(ctx context.Context, row store.VerificationRow) (i
 
 // updateDates stores the conference dates the page gives now, for a conference that
 // was postponed or had none yet.
-func (v *Verifier) updateDates(ctx context.Context, row *store.VerificationRow, result extract.ExtractResult) error {
+func updateDates(ctx context.Context, tx pgx.Tx, row *store.VerificationRow, result extract.ExtractResult) error {
 	if result["date_start"] == nil {
 		return nil
 	}
 	title, _ := result["title"].(string)
-	changed, err := store.UpdateConferenceDates(ctx, v.pool, row.ID, title, result["date_start"], result["date_end"])
+	changed, err := store.UpdateConferenceDates(ctx, tx, row.ID, title, result["date_start"], result["date_end"])
 	if err != nil || !changed {
 		return err
 	}

@@ -49,6 +49,15 @@ func TestServerWiring(t *testing.T) {
 	// falling through to a catch-all.
 	if rr := run("GET", "/definitely-not-a-route"); rr.Code != http.StatusNotFound {
 		t.Errorf("unregistered path = %d, want 404", rr.Code)
+	} else if got := rr.Body.String(); got != `{"detail":"Not found"}` {
+		t.Errorf("unknown path answers %q", got)
+	}
+	rr := run("PUT", "/conferences/upcoming")
+	if rr.Code != http.StatusMethodNotAllowed || rr.Body.String() != `{"detail":"Method not allowed"}` {
+		t.Errorf("wrong method = %d %s", rr.Code, rr.Body)
+	}
+	if allow := rr.Header().Get("Allow"); !strings.Contains(allow, "GET") {
+		t.Errorf("Allow = %q, want GET", allow)
 	}
 }
 

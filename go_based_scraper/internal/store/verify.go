@@ -63,8 +63,8 @@ func LoadWeeklyRows(ctx context.Context, p *Pool, limit int) ([]VerificationRow,
 }
 
 // MarkDeadlineChecked records when a conference's page was last opened.
-func MarkDeadlineChecked(ctx context.Context, p *Pool, id int) error {
-	if _, err := p.Exec(ctx, "UPDATE conferences SET deadline_last_verified = NOW() WHERE id = $1", id); err != nil {
+func MarkDeadlineChecked(ctx context.Context, db DB, id int) error {
+	if _, err := db.Exec(ctx, "UPDATE conferences SET deadline_last_verified = NOW() WHERE id = $1", id); err != nil {
 		return fmt.Errorf("mark conference %d checked: %w", id, err)
 	}
 	return nil
@@ -74,8 +74,8 @@ func MarkDeadlineChecked(ctx context.Context, p *Pool, id int) error {
 // when the conference moved, since a postponed one is often renamed. It reports
 // whether anything changed. The row is left alone when another one already has
 // that website and date.
-func UpdateConferenceDates(ctx context.Context, p *Pool, id int, title string, start, end any) (bool, error) {
-	tag, err := p.Exec(ctx, "UPDATE conferences c SET "+
+func UpdateConferenceDates(ctx context.Context, db DB, id int, title string, start, end any) (bool, error) {
+	tag, err := db.Exec(ctx, "UPDATE conferences c SET "+
 		"title = CASE WHEN c.date_start <> $2::date THEN COALESCE(NULLIF($4, ''), c.title) ELSE c.title END, "+
 		"date_end = CASE WHEN c.date_start <> $2::date THEN $3::date ELSE COALESCE($3::date, c.date_end) END, "+
 		"date_start = $2::date, updated_at = NOW() "+

@@ -290,7 +290,7 @@ CREATE INDEX IF NOT EXISTS idx_notification_log_notified_at
 CREATE TABLE IF NOT EXISTS outbox (
     id             BIGSERIAL PRIMARY KEY,
     kind           TEXT NOT NULL,               -- digest | bookmark_alert | deadline_change | urgent
-    device_token   UUID,                         -- targeted push; NULL for a topic broadcast
+    device_token   TEXT,                         -- targeted push; NULL for a topic broadcast
     topic          TEXT,                         -- FCM topic broadcast; NULL when targeted
     title          TEXT,
     body           TEXT NOT NULL,
@@ -391,14 +391,17 @@ GRANT USAGE ON SCHEMA public TO api, scraper, verifier, notifier;
 GRANT CREATE, USAGE ON SCHEMA public TO migration;
 
 -- api: web backend. Reads conferences for the Android client; owns user,
--- bookmark, device, auth-event and notification state; enqueues outbox pushes.
+-- bookmark, device, auth-event and notification state; enqueues outbox pushes and,
+-- with PUSH_WORKER=on, also delivers them.
 GRANT SELECT ON
-    conferences, conference_deadlines, users, telegram_messages,
-    notification_log, outbox, deadline_change_history, job_leases TO api;
+    conferences, conference_deadlines, users, bookmarks, device_tokens,
+    telegram_messages, notification_log, outbox, deadline_change_history,
+    job_leases, daily_tasks TO api;
 GRANT INSERT ON
-    login_events, bookmarks, device_tokens, outbox TO api;
+    users, login_events, bookmarks, device_tokens, outbox, notification_log,
+    daily_tasks, delivery_attempts TO api;
 GRANT UPDATE ON
-    users, outbox TO api;
+    users, device_tokens, outbox, notification_log, daily_tasks TO api;
 GRANT DELETE ON
     bookmarks, device_tokens, notification_log TO api;
 
@@ -434,30 +437,32 @@ GRANT SELECT ON
     conferences, conference_deadlines, users, bookmarks, device_tokens,
     telegram_messages, notification_log, outbox TO notifier;
 GRANT INSERT ON
-    notification_log, outbox, telegram_messages TO notifier;
+    notification_log, outbox, telegram_messages, delivery_attempts TO notifier;
 GRANT UPDATE ON
     conferences, users, outbox TO notifier;
+GRANT DELETE ON
+    device_tokens TO notifier;
 
 -- job_leases: the single-instance job locks (scrape, deadline_verification,
 -- notify_worker) must acquire (INSERT ... ON CONFLICT DO UPDATE), refresh
--- (UPDATE) and release (DELETE) their lease, so these three roles need full
--- DML. The web/api role only ever reads lease presence, so it keeps SELECT
--- alone. Idempotent: re-granting is a no-op on re-apply.
+-- (UPDATE) and release (DELETE) their lease, so every role that runs one
+-- needs full DML; api runs the push worker with PUSH_WORKER=on. Idempotent: re-granting is a no-op on re-apply.
 GRANT SELECT, INSERT, UPDATE, DELETE
     ON TABLE public.job_leases
-    TO scraper, verifier, notifier;
+    TO api, scraper, verifier, notifier;
 
 -- Sequences back the SERIAL/BIGSERIAL primary keys. Each role gets the ones its
 -- inserts need (a serial default draws from the sequence on INSERT).
 GRANT USAGE, SELECT ON SEQUENCE
-    notification_log_id_seq, outbox_id_seq TO api;
+    notification_log_id_seq, outbox_id_seq, delivery_attempts_id_seq TO api;
 GRANT USAGE, SELECT ON SEQUENCE
     conferences_id_seq, conference_deadlines_id_seq, scraper_runs_id_seq,
     deadline_change_history_id_seq, outbox_id_seq TO scraper;
 GRANT USAGE, SELECT ON SEQUENCE
     deadline_change_history_id_seq TO verifier;
 GRANT USAGE, SELECT ON SEQUENCE
-    notification_log_id_seq, outbox_id_seq, telegram_messages_id_seq TO notifier;
+    notification_log_id_seq, outbox_id_seq, telegram_messages_id_seq,
+    delivery_attempts_id_seq TO notifier;
 
 -- migration: schema administrator. It owns whatever it creates, so it can
 -- ALTER/DROP/GRANT its own objects to apply changes. (CREATE EXTENSION still

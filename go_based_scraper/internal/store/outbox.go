@@ -57,10 +57,10 @@ type OutboxRow struct {
 // EnqueueOutbox inserts a pending notification. A broadcast has a non-null
 // topic and NULL device_token; a targeted push is the mirror. Returns the new
 // row id.
-func EnqueueOutbox(ctx context.Context, p *Pool, kind, body string,
+func EnqueueOutbox(ctx context.Context, db DB, kind, body string,
 	deviceToken, topic, title, data, priority *string) (int64, error) {
 	var id int64
-	err := p.QueryRow(ctx,
+	err := db.QueryRow(ctx,
 		"INSERT INTO outbox (kind, body, device_token, topic, title, data, priority) "+
 			"VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
 		kind, body, deviceToken, topic, title, data, orDefault(priority, "normal")).Scan(&id)
@@ -70,20 +70,17 @@ func EnqueueOutbox(ctx context.Context, p *Pool, kind, body string,
 	return id, nil
 }
 
-// ClaimOutbox atomically claims the oldest due row for delivery. It moves the
-// winner's row to 'delivering', bumps attempts, and sets next_attempt_at to
-// now so the row drops out of the claim scan. A concurrent claim on the same
-// row loses (the WHERE status='pending' matches zero rows for the loser), so
-// the returned row is non-nil for exactly one caller. A pending row with a
-// NULL next_attempt_at is due now (a freshly enqueued row); a re-queued row
-// with a future next_attempt_at is skipped until it is due.
+// ClaimOutbox claims the oldest due row for delivery: it moves the row to
+// 'delivering' and counts the attempt. SKIP LOCKED gives concurrent workers different
+// rows, never the same one. A row with a NULL next_attempt_at is due now; a re-queued
+// row waits for its next_attempt_at. It returns nil when nothing is due.
 func ClaimOutbox(ctx context.Context, p *Pool, now time.Time) (*OutboxRow, error) {
 	rows, err := p.Query(ctx,
 		"UPDATE outbox SET status = 'delivering', attempts = attempts+1, "+
 			"next_attempt_at = $1, updated_at = NOW() "+
 			"WHERE id = (SELECT id FROM outbox WHERE status = 'pending' "+
 			"AND (next_attempt_at IS NULL OR next_attempt_at <= $1) "+
-			"ORDER BY created_at ASC LIMIT 1) "+
+			"ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED) "+
 			"RETURNING id, kind, device_token, topic, title, body, data, priority, "+
 			"attempts, max_attempts, status, next_attempt_at, last_error, created_at, updated_at, delivered_at",
 		now.UTC())
@@ -106,66 +103,49 @@ func ClaimOutbox(ctx context.Context, p *Pool, now time.Time) (*OutboxRow, error
 	return &o, nil
 }
 
-// RecordDeliveryAttempt appends one audit row for a delivery try. It is the
-// single source of truth for how many times a notification was attempted and
-// whether each try succeeded or failed.
-func RecordDeliveryAttempt(ctx context.Context, p *Pool, outboxID int64, attempt int,
-	status, provider, providerMsgID, errMsg string) error {
-	if _, err := p.Exec(ctx,
-		"INSERT INTO delivery_attempts (outbox_id, attempt, status, provider, provider_msg_id, error_text) "+
-			"VALUES ($1, $2, $3, $4, $5, $6)",
-		outboxID, attempt, status, provider, providerMsgID, errMsg); err != nil {
-		return fmt.Errorf("record delivery attempt: %w", err)
-	}
-	return nil
+// Delivery is the outcome of one try to send a claimed row.
+type Delivery struct {
+	Status string // AttemptSuccess, AttemptTemporaryFailure or AttemptPermanentFailure
+	Error  string
 }
 
-// MarkOutboxDelivered records a successful delivery and stamps delivered_at.
-func MarkOutboxDelivered(ctx context.Context, p *Pool, id int64, providerMsgID string, now time.Time) error {
-	if _, err := p.Exec(ctx,
-		"UPDATE outbox SET status = 'delivered', updated_at = $2, delivered_at = $2 "+
-			"WHERE id = $1", id, now.UTC()); err != nil {
-		return fmt.Errorf("mark outbox delivered: %w", err)
-	}
-	return nil
-}
-
-// FailOutbox records a failed try. It returns retryable=true while attempts are
-// under max_attempts (the row is re-queued with a linear backoff) and false
-// once the budget is spent (the row becomes 'failed' / dead). The attempt count
-// is owned by ClaimOutbox (each claim is a delivery try), so this only decides
-// the outcome and advances next_attempt_at; a 'failed' row is never re-claimed
-// because the claim scan only matches 'pending' rows. If the row is no longer
-// 'delivering' (already resolved by another worker) it is a no-op.
-func FailOutbox(ctx context.Context, p *Pool, id int64, errMsg string, now time.Time) (bool, error) {
-	var newAttempts, maxAttempts int
-	err := p.QueryRow(ctx,
-		"UPDATE outbox SET status = CASE WHEN attempts >= max_attempts THEN 'failed' "+
-			"ELSE 'pending' END, "+
-			"next_attempt_at = ($2::timestamptz) + make_interval(secs => attempts*180), "+
-			"last_error = $4, updated_at = $3 "+
-			"WHERE id = $1 AND status = 'delivering' RETURNING attempts, max_attempts",
-		id, now.UTC(), now.UTC(), errMsg).Scan(&newAttempts, &maxAttempts)
-	if err != nil {
+// FinishDelivery records a try and moves its row on, in one transaction, so the
+// audit and the row never disagree:
+//   - success: delivered;
+//   - temporary failure: queued again with a growing delay, or failed for good
+//     once max_attempts is reached;
+//   - permanent failure: failed for good, and the device that no longer exists is
+//     forgotten.
+//
+// It does nothing when the row is no longer 'delivering' for this try, because
+// another worker took it over (see ReclaimStaleDeliveries).
+func FinishDelivery(ctx context.Context, p *Pool, row *OutboxRow, d Delivery, now time.Time) error {
+	return p.InTx(ctx, func(tx pgx.Tx) error {
+		var status string
+		err := tx.QueryRow(ctx, "UPDATE outbox SET updated_at = $4::timestamptz, "+
+			"status = CASE WHEN $3::text = 'success' THEN 'delivered' "+
+			"WHEN $3 = 'permanent_failure' OR attempts >= max_attempts THEN 'failed' ELSE 'pending' END, "+
+			"delivered_at = CASE WHEN $3 = 'success' THEN $4::timestamptz END, "+
+			"next_attempt_at = $4::timestamptz + make_interval(secs => attempts*180), "+
+			"last_error = COALESCE(NULLIF($5, ''), last_error) "+
+			"WHERE id = $1 AND attempts = $2 AND status = 'delivering' RETURNING status",
+			row.ID, row.Attempts, d.Status, now.UTC(), d.Error).Scan(&status)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil // not 'delivering' anymore: nothing to fail
+			return nil
 		}
-		return false, fmt.Errorf("fail outbox: %w", err)
-	}
-	return newAttempts < maxAttempts, nil
-}
-
-// MarkOutboxFailed dead-letters a row in one step: status -> 'failed' with the
-// last error stamped. Unlike FailOutbox it never re-queues, so it is the
-// terminal outcome for a permanent failure (e.g. a permanently-unregistered
-// token) where retrying would only waste sends. It is a no-op unless the row is
-// still 'delivering' (already resolved by another worker), matching FailOutbox.
-func MarkOutboxFailed(ctx context.Context, p *Pool, id int64, errMsg string, now time.Time) error {
-	if _, err := p.Exec(ctx,
-		"UPDATE outbox SET status = 'failed', last_error = $3, updated_at = $2 "+
-			"WHERE id = $1 AND status = 'delivering'",
-		id, now.UTC(), errMsg); err != nil {
-		return fmt.Errorf("mark outbox failed: %w", err)
-	}
-	return nil
+		if err != nil {
+			return fmt.Errorf("finish delivery %d: %w", row.ID, err)
+		}
+		if _, err := tx.Exec(ctx,
+			"INSERT INTO delivery_attempts (outbox_id, attempt, status, provider, error_text) "+
+				"VALUES ($1, $2, $3, 'fcm', $4)", row.ID, row.Attempts, d.Status, d.Error); err != nil {
+			return fmt.Errorf("record delivery attempt %d: %w", row.ID, err)
+		}
+		if d.Status == AttemptPermanentFailure && row.DeviceToken != nil {
+			if _, err := tx.Exec(ctx, "DELETE FROM device_tokens WHERE fcm_token = $1", *row.DeviceToken); err != nil {
+				return fmt.Errorf("forget device: %w", err)
+			}
+		}
+		return nil
+	})
 }

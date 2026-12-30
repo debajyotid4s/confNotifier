@@ -8,7 +8,7 @@ package notify
 import (
 	"context"
 	"crypto/rand"
-	"fmt"
+	"encoding/base64"
 	"os"
 	"testing"
 	"time"
@@ -56,16 +56,14 @@ func ptrTo(s string) *string {
 	return &s
 }
 
-// uuid4 returns a random UUID string, valid for the outbox.device_token (UUID)
-// column and the device_tokens FK.
-func uuid4() string {
-	b := make([]byte, 16)
+// newToken returns a random string shaped like a real FCM token, which is not a
+// UUID.
+func newToken() string {
+	b := make([]byte, 96)
 	if _, err := rand.Read(b); err != nil {
 		panic(err)
 	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x0f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	return "dQw4w9WgXcQ:APA91b" + base64.RawURLEncoding.EncodeToString(b)
 }
 
 func outboxStatus(t *testing.T, p *store.Pool, id int64) string {
@@ -132,7 +130,7 @@ func TestDispatchTopicDelivered(t *testing.T) {
 
 	id := enqueue(t, p, "digest", "morning copy", "", "all_users")
 	d := NewDispatcher(p, &fakePusher{}, time.Minute, nil, nil)
-	if err := d.pump(context.Background()); err != nil {
+	if _, err := d.pump(context.Background()); err != nil {
 		t.Fatalf("pump: %v", err)
 	}
 	if got := outboxStatus(t, p, id); got != store.OutboxDelivered {
@@ -150,9 +148,9 @@ func TestDispatchTargetedTransient(t *testing.T) {
 	drainOutbox(t, p)
 	defer drainOutbox(t, p)
 
-	id := enqueue(t, p, "urgent", "deadline!", uuid4(), "")
-	d := NewDispatcher(p, &fakePusher{failMulti: true}, time.Minute, nil, nil)
-	if err := d.pump(context.Background()); err != nil {
+	id := enqueue(t, p, "urgent", "deadline!", newToken(), "")
+	d := NewDispatcher(p, &fakePusher{fail: true}, time.Minute, nil, nil)
+	if _, err := d.pump(context.Background()); err != nil {
 		t.Fatalf("pump: %v", err)
 	}
 	if got := outboxStatus(t, p, id); got != store.OutboxPending {
@@ -171,12 +169,12 @@ func TestDispatchTargetedPermanent(t *testing.T) {
 	drainOutbox(t, p)
 	defer drainOutbox(t, p)
 
-	token := uuid4()
+	token := newToken()
 	seedUserAndToken(t, p, token)
 	id := enqueue(t, p, "urgent", "deadline!", token, "")
 
 	d := NewDispatcher(p, &fakePusher{dead: map[string]bool{token: true}}, time.Minute, nil, nil)
-	if err := d.pump(context.Background()); err != nil {
+	if _, err := d.pump(context.Background()); err != nil {
 		t.Fatalf("pump: %v", err)
 	}
 	if got := outboxStatus(t, p, id); got != store.OutboxFailed {
@@ -197,7 +195,7 @@ func TestDispatchReconcileReclaimsStuckDelivering(t *testing.T) {
 	drainOutbox(t, p)
 	defer drainOutbox(t, p)
 
-	id := enqueue(t, p, "urgent", "stuck", uuid4(), "")
+	id := enqueue(t, p, "urgent", "stuck", newToken(), "")
 	if _, err := p.Exec(context.Background(),
 		"UPDATE outbox SET status = 'delivering', updated_at = NOW() - interval '1 hour' WHERE id = $1", id); err != nil {
 		t.Fatalf("stall row: %v", err)
@@ -213,5 +211,67 @@ func TestDispatchReconcileReclaimsStuckDelivering(t *testing.T) {
 	}
 	if got := outboxStatus(t, p, id); got != store.OutboxPending {
 		t.Errorf("status = %s, want pending after reconcile", got)
+	}
+}
+
+// TestRunDrainsTheQueue: everything due goes out at once, not one push per poll.
+func TestRunDrainsTheQueue(t *testing.T) {
+	p := testNotifyPool(t)
+	drainOutbox(t, p)
+	defer drainOutbox(t, p)
+	for range 20 {
+		enqueue(t, p, "bookmarks", "deadline!", newToken(), "")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = NewDispatcher(p, &fakePusher{}, time.Hour, nil, nil).Run(ctx)
+	}()
+	left := -1
+	for deadline := time.Now().Add(10 * time.Second); left != 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if err := p.QueryRow(ctx, "SELECT count(*) FROM outbox WHERE status <> 'delivered'").Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cancel()
+	<-stopped
+	if left != 0 {
+		t.Errorf("%d of 20 pushes still waiting", left)
+	}
+}
+
+// TestDrain: it returns once every push has reached its end, retries included, and
+// leaves a push that is not due yet neither lost nor waiting forever.
+func TestDrain(t *testing.T) {
+	p := testNotifyPool(t)
+	drainOutbox(t, p)
+	defer drainOutbox(t, p)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	if err := NewDispatcher(p, &fakePusher{}, time.Hour, nil, nil).Drain(ctx); err != nil {
+		t.Fatalf("empty outbox: %v", err)
+	}
+	sent, later := enqueue(t, p, "bookmarks", "now", newToken(), ""), enqueue(t, p, "bookmarks", "later", newToken(), "")
+	if _, err := p.Exec(ctx, "UPDATE outbox SET next_attempt_at = now() + interval '1 second' WHERE id = $1", later); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewDispatcher(p, &fakePusher{}, 100*time.Millisecond, nil, nil).Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{sent, later} {
+		if got := outboxStatus(t, p, id); got != store.OutboxDelivered {
+			t.Errorf("push %d = %s, want delivered", id, got)
+		}
+	}
+	id := enqueue(t, p, "bookmarks", "never", newToken(), "")
+	clock := time.Now()
+	now := func() time.Time { clock = clock.Add(time.Hour); return clock } // skips the waiting between tries
+	if err := NewDispatcher(p, &fakePusher{fail: true}, 10*time.Millisecond, now, nil).Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := outboxStatus(t, p, id); got != store.OutboxFailed {
+		t.Errorf("status = %s, want failed after the last try", got)
 	}
 }

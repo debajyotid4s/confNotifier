@@ -3,6 +3,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -23,12 +24,18 @@ func bearerToken(r *http.Request) string {
 }
 
 // authMiddleware validates the JWT, checks revocation against the DB, and passes
-// the payload to the next handler. Missing/invalid/revoked tokens yield 401.
+// the payload to the next handler. A missing, invalid or revoked token is a 401;
+// a database failure is not, because the app signs its user out on a 401.
 func (s *Server) authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.authenticate(r)
+		if errors.Is(err, errInvalid) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeError(w, errInvalid.status, errInvalid.detail)
+			return
+		}
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"detail": "Invalid or revoked token"})
+			writeDBError(w, "authenticate", err)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), payloadCtxKey, p)))
@@ -39,14 +46,15 @@ func (s *Server) authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 // as anonymous (used by the by-id conference read, which layers bookmark state).
 func (s *Server) optionalAuth(r *http.Request) string {
 	p, err := s.authenticate(r)
-	if err != nil || p == nil {
+	if err != nil {
 		return ""
 	}
 	return p.Sub
 }
 
 // authenticate verifies the token signature/expiry and that its embedded
-// token_version still matches the database.
+// token_version still matches the database. It returns errInvalid for a bad
+// token and any other error when the database could not tell.
 func (s *Server) authenticate(r *http.Request) (*payload, error) {
 	token := bearerToken(r)
 	if token == "" {
@@ -54,12 +62,14 @@ func (s *Server) authenticate(r *http.Request) (*payload, error) {
 	}
 	p, err := s.jwt.decode(token)
 	if err != nil {
-		return nil, err
+		return nil, errInvalid
 	}
 	tv, err := store.ReadTokenVersion(r.Context(), s.pool, p.Sub)
+	if err != nil && !isNotFound(err) {
+		return nil, err
+	}
 	if err != nil || p.TV != tv {
-		// Unknown user (deleted / never existed) or version mismatch: unauthorized.
-		return nil, errInvalid
+		return nil, errInvalid // unknown user, or revoked by a logout
 	}
 	return p, nil
 }

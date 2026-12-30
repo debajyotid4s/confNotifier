@@ -96,6 +96,15 @@ jobs:
           go test -race -tags integration -p 1 -count=1 -timeout=60s \
             -run 'TestDiscoverDryRunWritesNothing' ./internal/discovery/
 
+      # Sign-up, email verification, password reset and Google sign-in, against
+      # Google's Firebase Auth emulator. Skipped by the step above.
+      - name: Firebase sign-in tests
+        working-directory: go_based_scraper
+        run: >
+          npx --yes firebase-tools@16.0.1 emulators:exec --only auth --project demo-call4paper
+          --config internal/api/testdata/firebase.json
+          "go test -race -tags integration -count=1 -timeout=120s -run TestLiveFirebase -v ./internal/api/"
+
       - name: Vuln check
         working-directory: go_based_scraper
         run: |

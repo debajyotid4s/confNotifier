@@ -4,34 +4,15 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
-	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
-// BookmarkedIDs returns the set of conference ids a user has bookmarked, or an
-// empty set when the user has none (or on error, which is non-fatal for a read).
-func BookmarkedIDs(p *Pool, userID string, ids []int) (map[int]bool, error) {
-	if len(ids) == 0 {
-		return map[int]bool{}, nil
-	}
-	rows, err := p.Query(context.Background(),
-		"SELECT conference_id FROM bookmarks WHERE user_id = $1 AND conference_id = ANY($2)",
-		userID, ids)
-	if err != nil {
-		return map[int]bool{}, err
-	}
-	defer rows.Close()
-	set := map[int]bool{}
-	for rows.Next() {
-		var id int
-		if err := rows.Scan(&id); err != nil {
-			return map[int]bool{}, err
-		}
-		set[id] = true
-	}
-	return set, nil
+// IsBookmarked reports whether the user bookmarked a conference.
+func IsBookmarked(ctx context.Context, p *Pool, userID string, confID int) (bool, error) {
+	var marked bool
+	err := p.QueryRow(ctx,
+		"SELECT EXISTS (SELECT 1 FROM bookmarks WHERE user_id = $1 AND conference_id = $2)",
+		userID, confID).Scan(&marked)
+	return marked, err
 }
 
 // AddBookmark creates a bookmark. Idempotent: a duplicate is ignored.
@@ -51,72 +32,23 @@ func DeleteBookmark(ctx context.Context, p *Pool, userID string, confID int) err
 	return err
 }
 
-// DeviceToken represents a device_tokens row.
-type DeviceToken struct {
-	UserID    string
-	FCMToken  string
-	CreatedAt time.Time
-}
-
 // ErrDeviceConflict is returned when an FCM token is already owned by another
 // user, so a caller cannot steal someone else's registration.
 var ErrDeviceConflict = errors.New("token already registered to another user")
 
-// UpsertDeviceToken registers or refreshes an FCM token for the caller. It never
-// overwrites a token owned by another user: the ON CONFLICT clause only refreshes
-// updated_at when the existing row already belongs to this user, so a token owned
-// by someone else is reported as ErrDeviceConflict instead of being stolen.
+// UpsertDeviceToken registers or refreshes an FCM token for the caller. A token that
+// belongs to another user is never taken over: it is ErrDeviceConflict. One statement
+// decides, so two users registering the same token at once cannot both succeed.
 func UpsertDeviceToken(ctx context.Context, p *Pool, userID, fcmToken string) error {
-	var id string
-	err := p.QueryRow(ctx,
+	tag, err := p.Exec(ctx,
 		"INSERT INTO device_tokens (user_id, fcm_token, updated_at) VALUES ($1, $2, now()) "+
 			"ON CONFLICT (fcm_token) DO UPDATE SET updated_at = now() "+
-			"WHERE device_tokens.user_id = EXCLUDED.user_id RETURNING id",
-		userID, fcmToken).Scan(&id)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-
-	// The INSERT matched an existing token but the ON CONFLICT WHERE was false
-	// (owned by another user), or the row vanished concurrently. Find the owner.
-	owner, oerr := deviceTokenOwner(ctx, p, fcmToken)
-	if oerr != nil {
-		return fmt.Errorf("device owner: %w", oerr)
-	}
-	if owner == "" {
-		// Concurrently deleted between the INSERT and the owner check: insert fresh.
-		_, rerr := p.Exec(ctx,
-			"INSERT INTO device_tokens (user_id, fcm_token, updated_at) VALUES ($1, $2, now()) "+
-				"ON CONFLICT (fcm_token) DO UPDATE SET updated_at = now() "+
-				"WHERE device_tokens.user_id = EXCLUDED.user_id",
-			userID, fcmToken)
-		if rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
-			return fmt.Errorf("device re-insert: %w", rerr)
-		}
-		return nil
-	}
-	if owner != userID {
+			"WHERE device_tokens.user_id = EXCLUDED.user_id",
+		userID, fcmToken)
+	if err == nil && tag.RowsAffected() == 0 {
 		return ErrDeviceConflict
 	}
-	// Same owner reached only via a race; the row is ours.
-	return nil
-}
-
-// deviceTokenOwner returns the user_id that currently owns an FCM token, or ""
-// when no row exists for it.
-func deviceTokenOwner(ctx context.Context, p *Pool, fcmToken string) (string, error) {
-	var owner *string
-	err := p.QueryRow(ctx, "SELECT user_id FROM device_tokens WHERE fcm_token = $1", fcmToken).Scan(&owner)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return *owner, nil
+	return err
 }
 
 // DeleteDeviceToken removes a caller's FCM token. It is scoped to the user so a

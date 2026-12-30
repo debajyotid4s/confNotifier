@@ -1,66 +1,105 @@
-// Firebase ID token verification built on the official Firebase Admin SDK.
-//
-// The SDK verifies the signature against the securetoken x509 certificate
-// endpoint (keyed by the reserved securetoken service account, not the
-// project's service-account email), and enforces the issuer
-// (https://securetoken.google.com/<pid>), audience (project ID), expiry and
-// issued-at claims. We layer two extra checks on top that the SDK does not:
-// the token must carry an `auth_time` claim (a real sign-in event) and a
-// non-empty `uid`. This replaces the previous hand-rolled verifier, which
-// fetched certificates by service-account email and only checked signature,
-// audience and expiry.
+// Firebase sign-in: email and password, and Google through Firebase. The app signs
+// in with Firebase and sends the ID token here; sign-up, email verification and
+// password reset happen between the app and Firebase.
 package api
 
 import (
 	"context"
+	"errors"
+	"log"
 	"net/http"
+	"sync"
+	"time"
+
+	"firebase.google.com/go/v4/auth"
+
+	"confnotifier/internal/firebaseapp"
 )
 
-// firebaseInvalid is a rejected/invalid Firebase token (401).
-var firebaseInvalid = &apiError{http.StatusUnauthorized, "Invalid Firebase token"}
+var (
+	errFirebaseInvalid     = &apiError{http.StatusUnauthorized, "Invalid Firebase token"}
+	errFirebaseUnavailable = &apiError{http.StatusServiceUnavailable, "Firebase sign-in is temporarily unavailable — try again"}
+	errNotVerified         = &apiError{http.StatusForbidden, "Email not verified — check your inbox"}
+)
 
-// firebaseUnavailable means we could not verify (503).
-var firebaseUnavailable = &apiError{http.StatusServiceUnavailable, "Firebase verification unavailable"}
-
-// verifyFirebaseIDToken verifies a Firebase ID token and returns its uid, email,
-// and email-verified flag.
-func verifyFirebaseIDToken(ctx context.Context, token string) (uid, email string, verified bool, apiErr *apiError) {
-	app, err := newFirebaseApp()
-	if err != nil {
-		return "", "", false, firebaseUnavailable
-	}
-	client, err := app.Auth(ctx)
-	if err != nil {
-		return "", "", false, firebaseUnavailable
-	}
-	tok, err := client.VerifyIDToken(ctx, token)
-	if err != nil {
-		return "", "", false, firebaseInvalid
-	}
-	// A real Firebase ID token always carries auth_time (the sign-in instant).
-	// Its absence indicates a forged or non-ID token.
-	if tok.AuthTime == 0 {
-		return "", "", false, firebaseInvalid
-	}
-	if tok.UID == "" {
-		return "", "", false, firebaseInvalid
-	}
-	email = claimString(tok.Claims, "email")
-	verified = claimBool(tok.Claims, "email_verified")
-	return tok.UID, email, verified, nil
+// firebaseAuth opens the Firebase auth client on first use and keeps it. A failure
+// is not kept, so the next sign-in tries again.
+type firebaseAuth struct {
+	mu     sync.Mutex
+	client *auth.Client
 }
 
-// claimString reads a string claim, returning "" when absent or wrong-typed.
-func claimString(claims map[string]any, key string) string {
-	v, ok := claims[key].(string)
-	if !ok {
-		return ""
+func (f *firebaseAuth) get() (*auth.Client, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.client != nil {
+		return f.client, nil
 	}
-	return v
+	app, err := firebaseapp.New(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	f.client, err = app.Auth(context.Background())
+	return f.client, err
 }
 
-// claimBool reads a boolean claim, returning false when absent or wrong-typed.
-func claimBool(claims map[string]any, key string) bool {
-	v, ok := claims[key].(bool)
-	return ok && v
+// verifyFirebase accepts a Firebase ID token whose email address is verified. The
+// SDK checks the signature, issuer, project and expiry. The user is then read from
+// Firebase, so a disabled account, a token from before a password reset, and an
+// address verified after the token was made are all seen as they are now.
+func (s *Server) verifyFirebase(r *http.Request, raw string) (identity, *apiError) {
+	client, err := s.firebase.get()
+	if errors.Is(err, firebaseapp.ErrNotConfigured) {
+		return identity{}, &apiError{http.StatusServiceUnavailable, "Firebase sign-in is not configured"}
+	}
+	if err != nil {
+		log.Printf("firebase: %v", err)
+		return identity{}, errFirebaseUnavailable
+	}
+	token, err := client.VerifyIDToken(r.Context(), raw)
+	if err != nil {
+		log.Printf("firebase token rejected: %v", err)
+		if auth.IsCertificateFetchFailed(err) {
+			return identity{}, errFirebaseUnavailable
+		}
+		return identity{}, errFirebaseInvalid
+	}
+	user, err := client.GetUser(r.Context(), token.UID)
+	if auth.IsUserNotFound(err) {
+		return identity{}, errFirebaseInvalid
+	}
+	if err != nil {
+		log.Printf("firebase user: %v", err)
+		return identity{}, errFirebaseUnavailable
+	}
+	validAfter := time.UnixMilli(user.TokensValidAfterMillis)
+	switch {
+	case user.Disabled:
+		return identity{}, &apiError{http.StatusForbidden, "This account is disabled"}
+	case token.IssuedAt < validAfter.Unix():
+		return identity{}, errFirebaseInvalid
+	case user.Email == "":
+		return identity{}, &apiError{http.StatusBadRequest, "Firebase account has no email address"}
+	case !user.EmailVerified:
+		return identity{}, errNotVerified
+	}
+	return identity{column: "firebase_uid", id: user.UID, email: user.Email, ownsEmail: true, validAfter: validAfter}, nil
+}
+
+// deleteFirebaseUser removes the sign-in, and with it the email address and password
+// Firebase keeps. One that is already gone is fine, and so is a server without
+// Firebase, which has no sign-ins to remove.
+func (s *Server) deleteFirebaseUser(ctx context.Context, uid string) *apiError {
+	client, err := s.firebase.get()
+	if errors.Is(err, firebaseapp.ErrNotConfigured) {
+		return nil
+	}
+	if err == nil {
+		err = client.DeleteUser(ctx, uid)
+	}
+	if err != nil && !auth.IsUserNotFound(err) {
+		log.Printf("firebase delete: %v", err)
+		return errFirebaseUnavailable
+	}
+	return nil
 }

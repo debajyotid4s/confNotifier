@@ -42,11 +42,14 @@ func drainOutbox(t *testing.T, p *store.Pool) {
 	if _, err := p.Exec(context.Background(), "DELETE FROM outbox"); err != nil {
 		t.Fatalf("drain outbox: %v", err)
 	}
+	// And forget what was already sent today.
+	if _, err := p.Exec(context.Background(), "DELETE FROM daily_tasks WHERE task_name LIKE 'push:%'"); err != nil {
+		t.Fatalf("clear push tasks: %v", err)
+	}
 }
 
-// seedDevice inserts a throwaway user + one device token with a unique UUID,
-// returning the token.
-func seedDevice(t *testing.T, p *store.Pool) string {
+// seedDevice inserts a throwaway user with one device token.
+func seedDevice(t *testing.T, p *store.Pool) {
 	t.Helper()
 	tok := uuid4()
 	ctx := context.Background()
@@ -58,10 +61,9 @@ func seedDevice(t *testing.T, p *store.Pool) string {
 	}
 	if _, err := p.Exec(ctx,
 		"INSERT INTO device_tokens (id, user_id, fcm_token) VALUES (gen_random_uuid(),$1,$2) "+
-			"ON CONFLICT (fcm_token) DO NOTHING", tok, tok); err != nil {
+			"ON CONFLICT (fcm_token) DO NOTHING", tok, fcmToken(tok)); err != nil {
 		t.Fatalf("seed token: %v", err)
 	}
-	return tok
 }
 
 // uuid4 returns a random RFC4122 v4 UUID string.
@@ -244,7 +246,7 @@ func seedBookmarkTarget(t *testing.T, p *store.Pool) {
 	}
 	if _, err := p.Exec(ctx,
 		"INSERT INTO device_tokens (id, user_id, fcm_token) VALUES (gen_random_uuid(),$1,$2) "+
-			"ON CONFLICT (fcm_token) DO NOTHING", tok, tok); err != nil {
+			"ON CONFLICT (fcm_token) DO NOTHING", tok, fcmToken(tok)); err != nil {
 		t.Fatalf("seed token: %v", err)
 	}
 	if _, err := p.Exec(ctx,

@@ -1,0 +1,43 @@
+name: App push
+
+# Asks the API to queue the Android app's push notifications: the morning and
+# evening digest, and each user's alerts for bookmarked deadlines.
+#
+# Off until the API is running again: it starts only when the repository variable
+# APP_PUSH is "on" (Settings > Secrets and variables > Actions > Variables).
+on:
+  schedule:
+    - cron: "7 2 * * *" # morning: 08:07 in Bangladesh
+    - cron: "7 13 * * *" # evening: 19:07 in Bangladesh
+  workflow_dispatch:
+    inputs:
+      time_of_day:
+        type: choice
+        options: [morning, evening]
+
+permissions: {}
+
+concurrency:
+  group: app-push
+  cancel-in-progress: false
+
+jobs:
+  push:
+    if: vars.APP_PUSH == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+      TIME_OF_DAY: ${{ inputs.time_of_day || (github.event.schedule == '7 13 * * *' && 'evening' || 'morning') }}
+    steps:
+      # The API answers a repeated call with "already sent", so retrying while the
+      # free instance wakes up is safe.
+      - name: Queue the pushes
+        run: |
+          queue() {
+            curl -sS --fail-with-body --max-time 90 --retry 5 --retry-delay 15 --retry-all-errors \
+              -X POST -H "X-Notify-Secret: $NOTIFY_SECRET" "https://confnotifier.onrender.com/internal/$1"
+            echo
+          }
+          queue "notify-digest?time_of_day=$TIME_OF_DAY"
+          if [ "$TIME_OF_DAY" = morning ]; then queue notify-bookmarks; fi

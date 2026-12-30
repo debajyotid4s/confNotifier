@@ -1,5 +1,5 @@
 // Focused unit tests for the api package's pure logic: notification copy,
-// idempotency markers, rate limiting, internal-secret auth, JWT roundtrip, and
+// internal-secret auth, JWT roundtrip, and
 // the gzip buffer. These need no database, so they run in the default suite.
 package api
 
@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -150,102 +151,6 @@ func TestDigestBodyFor(t *testing.T) {
 	}
 }
 
-func TestMarkerWindow(t *testing.T) {
-	m := &marker{marks: make(map[string]time.Time)}
-	if m.already("k", time.Hour) {
-		t.Fatal("fresh marker should not be already")
-	}
-	m.set("k")
-	if !m.already("k", time.Hour) {
-		t.Fatal("marker should be already set within window")
-	}
-	// A zero window means the marker is immediately expired.
-	if m.already("k", 0) {
-		t.Fatal("marker should expire at zero window")
-	}
-	if m.already("k", time.Hour) {
-		t.Fatal("deleted marker should not be already")
-	}
-}
-
-func TestRateLimiter(t *testing.T) {
-	rl := NewRateLimiter(3, time.Minute)
-	for i := 1; i <= 3; i++ {
-		if !rl.allowed("k") {
-			t.Fatalf("request %d should be allowed", i)
-		}
-	}
-	if rl.allowed("k") {
-		t.Fatal("4th request should be limited")
-	}
-	if !rl.allowed("other") {
-		t.Fatal("a different key should have its own budget")
-	}
-}
-
-// TestLimitedRead pins the per-IP public-read budget: an IP gets capacity
-// requests before 429, a different IP has its own budget, and the same IP over
-// budget is turned away without reaching the handler. A nil limiter (a
-// hand-built Server) fails open, so limiting never takes down a read.
-func TestLimitedRead(t *testing.T) {
-	s := &Server{limiter: NewRateLimiter(2, time.Minute)}
-	var calls int
-	h := s.limitedRead(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	}))
-
-	hit := func(ip string) *httptest.ResponseRecorder {
-		rr := httptest.NewRecorder()
-		rq := httptest.NewRequest("GET", "/conferences/calendar?month=2026-12", nil)
-		rq.RemoteAddr = ip + ":5555"
-		rq.Header.Set("X-Forwarded-For", ip) // clientIP trusts the proxy by default; XFF carries a plain IP
-		h.ServeHTTP(rr, rq)
-		return rr
-	}
-
-	if rr := hit("1.1.1.1"); rr.Code != http.StatusOK {
-		t.Fatalf("first hit: code=%d want 200", rr.Code)
-	}
-	if rr := hit("1.1.1.1"); rr.Code != http.StatusOK {
-		t.Fatalf("second hit (same IP): code=%d want 200", rr.Code)
-	}
-	// Same client IP, different source port — same rate-limit key, so this is
-	// the third request and is over budget.
-	if rr := hit("1.1.1.1"); rr.Code != http.StatusTooManyRequests {
-		t.Fatalf("third hit (same IP): code=%d want 429", rr.Code)
-	}
-	// A different IP has its own budget.
-	if rr := hit("2.2.2.2"); rr.Code != http.StatusOK {
-		t.Fatalf("other IP: code=%d want 200", rr.Code)
-	}
-	if calls != 3 {
-		t.Fatalf("handler called %d times, want 3 (the 429 must not reach it)", calls)
-	}
-
-	// A nil limiter fails open: the handler is always reached.
-	var called bool
-	nilS := &Server{}
-	nilS.limitedRead(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/conferences/calendar", nil))
-	if !called {
-		t.Fatal("nil limiter should fail open (handler must be reached)")
-	}
-}
-
-func TestConstantTimeCompare(t *testing.T) {
-	if !constantTimeCompare("secret", "secret") {
-		t.Fatal("equal strings should match")
-	}
-	if constantTimeCompare("secret", "Secret") {
-		t.Fatal("case difference should not match")
-	}
-	if constantTimeCompare("secret", "sec") {
-		t.Fatal("different length should not match")
-	}
-}
-
 func TestClientIP(t *testing.T) {
 	t.Setenv("TRUST_PROXY", "1")
 	r := httptest.NewRequest("GET", "/", nil)
@@ -254,10 +159,15 @@ func TestClientIP(t *testing.T) {
 	if got := clientIP(r); got != "10.0.0.1" {
 		t.Errorf("clientIP with XFF = %q, want 10.0.0.1", got)
 	}
+	// Cloudflare sets this one itself, so an invented X-Forwarded-For does not win.
+	r.Header.Set("CF-Connecting-IP", "203.0.113.7")
+	if got := clientIP(r); got != "203.0.113.7" {
+		t.Errorf("clientIP behind Cloudflare = %q, want 203.0.113.7", got)
+	}
 
 	r2 := httptest.NewRequest("GET", "/", nil)
 	r2.RemoteAddr = "192.168.1.1:1234"
-	if got := clientIP(r2); got != "192.168.1.1:1234" {
+	if got := clientIP(r2); got != "192.168.1.1" {
 		t.Errorf("clientIP without XFF = %q", got)
 	}
 
@@ -265,7 +175,7 @@ func TestClientIP(t *testing.T) {
 	r3 := httptest.NewRequest("GET", "/", nil)
 	r3.Header.Set("X-Forwarded-For", "spoof:1")
 	r3.RemoteAddr = "192.168.1.9:9999"
-	if got := clientIP(r3); got != "192.168.1.9:9999" {
+	if got := clientIP(r3); got != "192.168.1.9" {
 		t.Errorf("clientIP with TRUST_PROXY off = %q, want RemoteAddr", got)
 	}
 }
@@ -285,58 +195,6 @@ func TestInternalAuthorized(t *testing.T) {
 	none := httptest.NewRequest("POST", "/", nil)
 	if internalAuthorized(none) {
 		t.Fatal("missing secret should not authorize")
-	}
-}
-
-func TestInternalMiddleware(t *testing.T) {
-	t.Setenv("NOTIFY_SECRET", "s3cr3t")
-	s := &Server{}
-
-	// Rate limiting uses its own client IP so the window starts fresh.
-	rlh := s.internalMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	}))
-	for i := 0; i < internalRateLimit; i++ {
-		rr := httptest.NewRecorder()
-		rq := httptest.NewRequest("POST", "/", nil)
-		rq.Header.Set("X-Notify-Secret", "s3cr3t")
-		rq.Header.Set("X-Forwarded-For", "6.6.6.6")
-		rlh.ServeHTTP(rr, rq)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("request %d: code=%d, want 200", i, rr.Code)
-		}
-	}
-	over := httptest.NewRecorder()
-	orq := httptest.NewRequest("POST", "/", nil)
-	orq.Header.Set("X-Notify-Secret", "s3cr3t")
-	orq.Header.Set("X-Forwarded-For", "6.6.6.6")
-	rlh.ServeHTTP(over, orq)
-	if over.Code != http.StatusTooManyRequests {
-		t.Fatalf("over-limit code = %d, want 429", over.Code)
-	}
-
-	// Wrong secret -> 401, using a different IP key.
-	bad := httptest.NewRecorder()
-	brq := httptest.NewRequest("POST", "/", nil)
-	brq.Header.Set("X-Notify-Secret", "wrong")
-	brq.Header.Set("X-Forwarded-For", "7.7.7.7")
-	s.internalMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(bad, brq)
-	if bad.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong secret code = %d, want 401", bad.Code)
-	}
-
-	// Correct secret -> 200, yet another IP key.
-	ok := httptest.NewRecorder()
-	orq2 := httptest.NewRequest("POST", "/", nil)
-	orq2.Header.Set("X-Notify-Secret", "s3cr3t")
-	orq2.Header.Set("X-Forwarded-For", "8.8.8.8")
-	called := false
-	s.internalMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	})).ServeHTTP(ok, orq2)
-	if ok.Code != http.StatusOK || !called {
-		t.Fatalf("correct secret: code=%d called=%v", ok.Code, called)
 	}
 }
 
@@ -498,14 +356,12 @@ func TestOptStr(t *testing.T) {
 // for a TBA record, and the bookmarked key is omitted for an anonymous by-id read
 // but present (null) for list reads. Anonymous paths need no database.
 func TestConferenceMappingNullFields(t *testing.T) {
-	s := &Server{} // nil pool: anonymous reads never touch the DB.
-
 	// A "TBA" conference: no deadlines, no optional fields.
 	tba := []conferenceRow{{id: 1, title: "Conf 2026"}}
 
 	// List read (calendar/upcoming/bookmarks): bookmarked present, null when anon;
 	// null deadlines and status.
-	list := s.mapConferenceRows(tba, "", true)
+	list := conferenceListJSON(tba, nil)
 	b, _ := json.Marshal(list)
 	for _, field := range []string{"abstract_deadline", "full_paper_deadline", "start_date", "end_date", "website", "location", "organizer", "category", "description", "status", "bookmarked"} {
 		if !strings.Contains(string(b), `"`+field+`":null`) {
@@ -514,7 +370,7 @@ func TestConferenceMappingNullFields(t *testing.T) {
 	}
 
 	// By-id read, anonymous: bookmarked key omitted entirely (Python behaviour).
-	byID := s.mapConferenceRows(tba, "", false)
+	byID := conferenceJSON(tba[0], nowDate())
 	b2, _ := json.Marshal(byID)
 	if strings.Contains(string(b2), "bookmarked") {
 		t.Errorf("by-id anonymous: bookmarked should be omitted, got %s", b2)
@@ -522,7 +378,7 @@ func TestConferenceMappingNullFields(t *testing.T) {
 
 	// Non-null fields survive as strings.
 	full := []conferenceRow{{id: 2, title: "ACME", dateStart: "2027-05-01", abstractDeadline: "2027-01-01"}}
-	b3, _ := json.Marshal(s.mapConferenceRows(full, "", true))
+	b3, _ := json.Marshal(conferenceListJSON(full, nil))
 	if !strings.Contains(string(b3), `"start_date":"2027-05-01"`) {
 		t.Errorf("non-null start_date lost: %s", b3)
 	}
@@ -531,30 +387,72 @@ func TestConferenceMappingNullFields(t *testing.T) {
 	}
 }
 
-// TestConferenceStatus checks the status derivation matches the Python mapper:
-// upcoming when the nearest deadline is today-or-later, past when earlier, and
-// null when there is no deadline at all. Years 2999/2000 stay future/past for
-// whatever real "today" the test runs on.
-func TestConferenceStatus(t *testing.T) {
-	cases := []struct {
-		name string
-		ab   string
-		full string
-		want any // nil means JSON null
-	}{
-		{"abstract future only", "2999-01-01", "", "upcoming"},
-		{"full future only, abstract empty", "", "2999-01-01", "upcoming"},
-		{"abstract past only", "2000-01-01", "", "past"},
-		{"earliest wins: any past deadline => past", "2000-01-01", "2999-01-01", "past"},
-		{"earliest wins: full past => past", "2999-01-01", "2000-01-01", "past"},
-		{"no deadline (TBA)", "", "", nil},
+func TestPagination(t *testing.T) {
+	for query, want := range map[string][2]int{
+		"":                   {30, 0},
+		"limit=1&offset=5":   {1, 5},
+		"limit=100":          {100, 0},
+		"limit=0":            {},
+		"limit=101":          {},
+		"limit=ten":          {},
+		"limit=10&offset=-1": {},
+		"offset=x":           {},
+	} {
+		q, _ := url.ParseQuery(query)
+		limit, offset, err := pagination(q)
+		if got := [2]int{limit, offset}; got != want || (err != nil) != (want == [2]int{}) {
+			t.Errorf("pagination(%q) = %v, %v, want %v", query, got, err, want)
+		}
 	}
-	for _, c := range cases {
-		rows := []conferenceRow{{id: 1, title: "C", abstractDeadline: c.ab, fullPaperDeadline: c.full}}
-		out := (&Server{}).mapConferenceRows(rows, "", true)
-		got := out[0]["status"]
-		if got != c.want {
-			t.Errorf("%s: status = %v, want %v", c.name, got, c.want)
+}
+
+func TestMonthRange(t *testing.T) {
+	start, end, err := monthRange("2026-12")
+	if err != nil || start != "2026-12-01" || end != "2027-01-01" {
+		t.Errorf("monthRange = %s, %s, %v", start, end, err)
+	}
+	for _, bad := range []string{"", "2026", "2026-13", "2026-1", "2026-00", "0001-01", "2026-12-01", "abcd-ef"} {
+		if _, _, err := monthRange(bad); err == nil {
+			t.Errorf("monthRange(%q) accepted", bad)
+		}
+	}
+}
+
+// TestGroupBookmarkAlerts: a user with two alerts and two devices gets one push
+// per device, not one per alert and device, and each alert is logged once.
+func TestGroupBookmarkAlerts(t *testing.T) {
+	a := Alert{ConferenceID: 1, Title: "A", DeadlineType: "abstract", Reason: "approaching"}
+	b := Alert{ConferenceID: 2, Title: "B", DeadlineType: "abstract", Reason: "approaching"}
+	pushes, entries := groupBookmarkAlerts([]bookmarkTarget{
+		{"phone", "u1", a}, {"tablet", "u1", a}, {"phone", "u1", b}, {"tablet", "u1", b}, {"other", "u2", b},
+	})
+	if len(pushes) != 3 || len(entries) != 3 {
+		t.Fatalf("%d pushes and %d log entries, want 3 and 3", len(pushes), len(entries))
+	}
+	if pushes[0].Body != "Deadlines approaching: A, B" || pushes[0].Body != pushes[1].Body {
+		t.Errorf("bodies = %q, %q", pushes[0].Body, pushes[1].Body)
+	}
+}
+
+// TestNextDeadline: a conference stays open until its last submission deadline, and
+// the JSON names the one a paper can still make.
+func TestNextDeadline(t *testing.T) {
+	const today = "2027-01-10"
+	for name, c := range map[string]struct{ abstract, full, status, next string }{
+		"both open":                        {"2027-01-15", "2027-02-01", `"upcoming"`, `{"date":"2027-01-15","label":"Abstract submission","type":"abstract"}`},
+		"abstract passed, full paper open": {"2027-01-05", "2027-02-01", `"upcoming"`, `{"date":"2027-02-01","label":"Full paper submission","type":"full_paper"}`},
+		"full paper due today":             {"2027-01-05", "2027-01-10", `"upcoming"`, `{"date":"2027-01-10","label":"Full paper submission","type":"full_paper"}`},
+		"full paper only":                  {"", "2027-02-01", `"upcoming"`, `{"date":"2027-02-01","label":"Full paper submission","type":"full_paper"}`},
+		"abstract only":                    {"2027-01-15", "", `"upcoming"`, `{"date":"2027-01-15","label":"Abstract submission","type":"abstract"}`},
+		"full paper before the abstract":   {"2027-01-20", "2027-01-12", `"upcoming"`, `{"date":"2027-01-12","label":"Full paper submission","type":"full_paper"}`},
+		"both passed":                      {"2027-01-01", "2027-01-09", `"past"`, `null`},
+		"none announced":                   {"", "", `null`, `null`},
+	} {
+		got, _ := json.Marshal(conferenceJSON(conferenceRow{abstractDeadline: c.abstract, fullPaperDeadline: c.full}, today))
+		for _, want := range []string{`"status":` + c.status, `"next_deadline":` + c.next} {
+			if !strings.Contains(string(got), want) {
+				t.Errorf("%s: want %s in %s", name, want, got)
+			}
 		}
 	}
 }

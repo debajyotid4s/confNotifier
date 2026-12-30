@@ -50,7 +50,7 @@ func recovery(next http.Handler) http.Handler {
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Printf("panic: %v", rec)
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
+				writeError(w, http.StatusInternalServerError, "internal server error")
 			}
 		}()
 		next.ServeHTTP(w, r)

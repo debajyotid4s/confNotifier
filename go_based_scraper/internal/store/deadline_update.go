@@ -4,33 +4,28 @@ package store
 import (
 	"context"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ApplyDeadlineUpdate writes one deadline change: the new date and label, the
 // previous date (recorded once, never overwritten), and the verification
 // timestamp — to the wide column and the indexed child row together.
 // Mirrors scraper/verifier/persist._apply_updates for a single field.
-func ApplyDeadlineUpdate(ctx context.Context, p *Pool, confID int, typ, date, label string) error {
+func ApplyDeadlineUpdate(ctx context.Context, db DB, confID int, typ, date, label string) error {
 	if !isDeadlineType(typ) {
 		return fmt.Errorf("apply deadline update: unknown deadline type %q", typ)
 	}
-	tx, err := p.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("apply deadline update %d/%s: %w", confID, typ, err)
-	}
-	defer tx.Rollback(ctx) // no-op once committed
-
-	// $1 new date, $2 new label, $3 new date again (for the previous CASE).
-	if _, err := tx.Exec(ctx, wideDeadlineUpdateSQL(typ), date, label, date, confID); err != nil {
-		return fmt.Errorf("update conference %d/%s: %w", confID, typ, err)
-	}
-	if _, err := tx.Exec(ctx, deadlineUpsertSQL, confID, typ, date, nullIfEmpty(label)); err != nil {
-		return fmt.Errorf("sync deadline row %d/%s: %w", confID, typ, err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit deadline update %d/%s: %w", confID, typ, err)
-	}
-	return nil
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		// $1 new date, $2 new label, $3 new date again (for the previous CASE).
+		if _, err := tx.Exec(ctx, wideDeadlineUpdateSQL(typ), date, label, date, confID); err != nil {
+			return fmt.Errorf("update conference %d/%s: %w", confID, typ, err)
+		}
+		if _, err := tx.Exec(ctx, deadlineUpsertSQL, confID, typ, date, nullIfEmpty(label)); err != nil {
+			return fmt.Errorf("sync deadline row %d/%s: %w", confID, typ, err)
+		}
+		return nil
+	})
 }
 
 // wideDeadlineUpdateSQL builds the column-specific UPDATE. typ is validated

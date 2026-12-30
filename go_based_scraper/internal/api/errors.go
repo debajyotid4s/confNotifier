@@ -15,9 +15,10 @@ func (e *apiError) Error() string { return e.detail }
 
 func (e *apiError) Status() int { return e.status }
 
-// Common errors.
-var (
-	errInvalid    = &apiError{http.StatusUnauthorized, "Invalid token"}
-	errBadRequest = &apiError{http.StatusBadRequest, "Bad request"}
-	errInternal   = &apiError{http.StatusInternalServerError, "Internal server error"}
-)
+// errInvalid is a missing, forged, expired or revoked token.
+var errInvalid = &apiError{http.StatusUnauthorized, "Invalid or revoked token"}
+
+// writeError writes the one error shape every endpoint uses.
+func writeError(w http.ResponseWriter, status int, detail string) {
+	writeJSON(w, status, map[string]any{"detail": detail})
+}

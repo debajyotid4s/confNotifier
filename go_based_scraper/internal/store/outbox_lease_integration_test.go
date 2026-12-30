@@ -80,9 +80,9 @@ func TestClaimOutboxOldestFirst(t *testing.T) {
 	}
 }
 
-// TestFailOutboxRetryable: a failed attempt under budget re-queues the row and
+// TestFinishDeliveryRetries: a failed attempt under budget re-queues the row and
 // records a temporary_failure; the outcome is retryable.
-func TestFailOutboxRetryable(t *testing.T) {
+func TestFinishDeliveryRetries(t *testing.T) {
 	ctx := context.Background()
 	p := testPool(t)
 	drainOutbox(ctx, p)
@@ -95,17 +95,8 @@ func TestFailOutboxRetryable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	retryable, err := FailOutbox(ctx, p, row.ID, "FCM 500", now)
-	if err != nil {
-		t.Fatalf("fail: %v", err)
-	}
-	// The worker records the audit row for the failed try (separate from the
-	// status transition). row.Attempts is the attempt number from ClaimOutbox.
-	if err := RecordDeliveryAttempt(ctx, p, row.ID, row.Attempts, AttemptTemporaryFailure, "fcm", "", "FCM 500"); err != nil {
-		t.Fatalf("record attempt: %v", err)
-	}
-	if !retryable {
-		t.Error("attempt 1 of 3 should be retryable")
+	if err := FinishDelivery(ctx, p, row, Delivery{AttemptTemporaryFailure, "FCM 500"}, now); err != nil {
+		t.Fatalf("finish: %v", err)
 	}
 
 	// The row is pending again (re-queued) with a future next_attempt_at, and a
@@ -123,9 +114,9 @@ func TestFailOutboxRetryable(t *testing.T) {
 	}
 }
 
-// TestFailOutboxExhausts: once attempts reach max_attempts the row becomes
+// TestFinishDeliveryGivesUp: once attempts reach max_attempts the row becomes
 // 'failed' (dead), is no longer claimable, and every try is recorded.
-func TestFailOutboxExhausts(t *testing.T) {
+func TestFinishDeliveryGivesUp(t *testing.T) {
 	ctx := context.Background()
 	p := testPool(t)
 	drainOutbox(ctx, p)
@@ -145,18 +136,11 @@ func TestFailOutboxExhausts(t *testing.T) {
 		if row.ID != id {
 			t.Fatalf("claim %d: got %d, want %d", i, row.ID, id)
 		}
-		retryable, err := FailOutbox(ctx, p, row.ID, "boom", cur)
-		if err != nil {
-			t.Fatalf("fail %d: %v", i, err)
+		if err := FinishDelivery(ctx, p, row, Delivery{AttemptTemporaryFailure, "boom"}, cur); err != nil {
+			t.Fatalf("finish %d: %v", i, err)
 		}
-		if err := RecordDeliveryAttempt(ctx, p, row.ID, row.Attempts, AttemptTemporaryFailure, "fcm", "", "boom"); err != nil {
-			t.Fatalf("record attempt %d: %v", i, err)
-		}
-		if i < 2 && !retryable {
-			t.Errorf("attempt %d should be retryable", i)
-		}
-		if i == 2 && retryable {
-			t.Error("third attempt should exhaust the budget")
+		if got, _ := selectOutboxStatus(ctx, p, id); i < 2 && got != OutboxPending {
+			t.Errorf("after try %d: %s, want pending", i+1, got)
 		}
 		cur = cur.Add(10 * time.Minute) // clear the (<=9m) backoff for the next re-claim
 	}
@@ -193,11 +177,8 @@ func TestDeliverSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := RecordDeliveryAttempt(ctx, p, id, row.Attempts, AttemptSuccess, "fcm", "msg-123", ""); err != nil {
-		t.Fatalf("record attempt: %v", err)
-	}
-	if err := MarkOutboxDelivered(ctx, p, id, "msg-123", now); err != nil {
-		t.Fatalf("mark delivered: %v", err)
+	if err := FinishDelivery(ctx, p, row, Delivery{Status: AttemptSuccess}, now); err != nil {
+		t.Fatalf("finish: %v", err)
 	}
 
 	got, err := selectOutboxStatus(ctx, p, id)
@@ -261,58 +242,7 @@ func TestJobLeaseSingleInstance(t *testing.T) {
 	}
 }
 
-// --- MarkOutboxFailed + ReclaimStaleDeliveries ---
-
-// TestMarkOutboxFailedDeadLetters: MarkOutboxFailed moves a delivering row to
-// 'failed' (dead) in one step, stamping the last error, so a permanent failure
-// is never retried.
-func TestMarkOutboxFailedDeadLetters(t *testing.T) {
-	ctx := context.Background()
-	p := testPool(t)
-	drainOutbox(ctx, p)
-	defer drainOutbox(ctx, p)
-
-	now := time.Now().UTC()
-	id, _ := EnqueueOutbox(ctx, p, "urgent", "body", nil, sptr("all_users"), nil, nil, nil)
-	row, err := ClaimOutbox(ctx, p, now)
-	if err != nil {
-		t.Fatalf("claim: %v", err)
-	}
-	if err := MarkOutboxFailed(ctx, p, row.ID, "permanent: token gone", now); err != nil {
-		t.Fatalf("mark failed: %v", err)
-	}
-	if got, _ := selectOutboxStatus(ctx, p, id); got != OutboxFailed {
-		t.Errorf("status = %s, want failed", got)
-	}
-	// A failed row is never re-claimable.
-	if r, _ := ClaimOutbox(ctx, p, now.Add(time.Hour)); r != nil {
-		t.Errorf("failed row must not be claimable, got %d", r.ID)
-	}
-}
-
-// TestMarkOutboxFailedNoOpWhenNotDelivering: marking a non-delivering row is a
-// no-op (zero rows affected), so a late permanent-failure report after a
-// successful delivery does not resurrect it.
-func TestMarkOutboxFailedNoOpWhenNotDelivering(t *testing.T) {
-	ctx := context.Background()
-	p := testPool(t)
-	drainOutbox(ctx, p)
-	defer drainOutbox(ctx, p)
-
-	now := time.Now().UTC()
-	id, _ := EnqueueOutbox(ctx, p, "urgent", "body", nil, sptr("all_users"), nil, nil, nil)
-	row, _ := ClaimOutbox(ctx, p, now)
-	if err := MarkOutboxDelivered(ctx, p, row.ID, "msg", now); err != nil {
-		t.Fatalf("mark delivered: %v", err)
-	}
-	// A late permanent-failure report after delivery must not error or clobber.
-	if err := MarkOutboxFailed(ctx, p, row.ID, "late permanent", now); err != nil {
-		t.Fatalf("mark failed on delivered row: %v", err)
-	}
-	if got, _ := selectOutboxStatus(ctx, p, id); got != OutboxDelivered {
-		t.Errorf("status = %s, want delivered (must not be clobbered)", got)
-	}
-}
+// --- ReclaimStaleDeliveries ---
 
 // TestReclaimStaleDeliveries: a row stuck in 'delivering' past the threshold is
 // reclaimed to 'pending' and becomes claimable again; a freshly claimed row

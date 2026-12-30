@@ -28,8 +28,8 @@ func LoadURLsByHostName(ctx context.Context, p *Pool, name string) ([]string, er
 
 // MoveConferenceWebsite records a conference's new address. It leaves the row
 // alone when another row already has that address and date.
-func MoveConferenceWebsite(ctx context.Context, p *Pool, id int, website string) error {
-	_, err := p.Exec(ctx, "UPDATE conferences c SET website = $1, updated_at = NOW() WHERE id = $2 "+
+func MoveConferenceWebsite(ctx context.Context, db DB, id int, website string) error {
+	_, err := db.Exec(ctx, "UPDATE conferences c SET website = $1, updated_at = NOW() WHERE id = $2 "+
 		"AND NOT EXISTS (SELECT 1 FROM conferences o WHERE o.id <> c.id AND o.website = $1 "+
 		"AND o.date_start IS NOT DISTINCT FROM c.date_start)", website, id)
 	if err != nil {

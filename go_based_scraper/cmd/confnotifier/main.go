@@ -66,7 +66,10 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	log.Printf("API starting on :%s", os.Getenv("PORT"))
-	return api.NewServer(p).Start()
+	defer p.Close()
+	server := api.NewServer(p)
+	defer startPushWorker(ctx, p, server.PushQueued())()
+	return server.Start()
 }
 
 // errBusy means another instance is already running the job.

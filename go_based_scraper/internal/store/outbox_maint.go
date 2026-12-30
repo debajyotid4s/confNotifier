@@ -1,5 +1,4 @@
-// Outbox maintenance: stale-delivery reclaim and dead-token pruning.
-// Split out of outbox.go so each file stays small.
+// Outbox maintenance: stale-delivery reclaim.
 package store
 
 import (
@@ -25,21 +24,19 @@ func ReclaimStaleDeliveries(ctx context.Context, p *Pool, threshold time.Duratio
 	return int(res.RowsAffected()), nil
 }
 
-// PruneDeadToken deletes the device token FCM reported as permanently invalid
-// (UNREGISTERED). fcm_token is UNIQUE, so this removes exactly one row. Called
-// by the delivery worker on a permanent failure so a dead token is not
-// re-enqueued and re-failed on every future push.
-func PruneDeadToken(ctx context.Context, p *Pool, token string) error {
-	if _, err := p.Exec(ctx, "DELETE FROM device_tokens WHERE fcm_token = $1", token); err != nil {
-		return fmt.Errorf("prune dead token: %w", err)
-	}
-	return nil
-}
-
 // orDefault returns v, or def when v is nil.
 func orDefault(v *string, def string) string {
 	if v == nil {
 		return def
 	}
 	return *v
+}
+
+// OutboxEmpty reports whether every queued push has reached its final state.
+func OutboxEmpty(ctx context.Context, p *Pool) (bool, error) {
+	var empty bool
+	if err := p.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM outbox WHERE status IN ('pending', 'delivering'))").Scan(&empty); err != nil {
+		return false, fmt.Errorf("outbox empty: %w", err)
+	}
+	return empty, nil
 }

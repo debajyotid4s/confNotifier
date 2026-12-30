@@ -12,7 +12,9 @@ import (
 )
 
 const (
-	poolMinConns    = 1
+	// No spare connection: replacing it every maxConnLife would never let Neon's
+	// database go to sleep, and the free plan has 400 running hours a month.
+	poolMinConns    = 0
 	poolMaxConns    = 10
 	healthCheckFreq = 30 * time.Second
 	maxConnIdle     = 30 * time.Second

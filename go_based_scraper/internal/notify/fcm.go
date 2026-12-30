@@ -1,31 +1,90 @@
 package notify
 
-import "context"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
 
-// FCM accepts at most 500 tokens per multicast call.
-const FCMBatch = 500
+	"firebase.google.com/go/v4/messaging"
 
-// PushBatch is one multicast send to a batch of device tokens.
-type PushBatch struct {
-	Tokens []string
-	Title  string
-	Body   string
-	// Data is the FCM payload (type, screen, optional conference_id).
+	"confnotifier/internal/firebaseapp"
+)
+
+// Push is one notification for one device (Token) or for every device subscribed
+// to a topic (Topic).
+type Push struct {
+	Token string
+	Topic string
+	Title string
+	Body  string
+	// Data is what the app acts on (type, screen, optional conference_id).
 	Data map[string]string
 }
 
-// PushResult is the outcome of one multicast send.
-type PushResult struct {
-	Sent int
-	Dead []string
-}
+// ErrDeadToken means the app was uninstalled or the token replaced: the device can
+// never be reached with it again.
+var ErrDeadToken = errors.New("device no longer registered")
 
 // Pusher sends FCM pushes. Defined here so tests inject a fake and never touch
-// Firebase. Implementations must shard tokens into batches of <= FCMBatch.
+// Firebase.
 type Pusher interface {
-	// Multicast sends one message per token across all batches (bounded
-	// concurrency), returning per-batch sent counts and dead tokens.
-	Multicast(ctx context.Context, batches []PushBatch) ([]PushResult, error)
-	// Topic broadcasts one message to a subscribed-topic fanout.
-	Topic(ctx context.Context, topic, title, body string, data map[string]string) error
+	Send(ctx context.Context, p Push) error
+}
+
+// fcmTimeout bounds one FCM call, so a hanging one cannot stop the worker.
+const fcmTimeout = 20 * time.Second
+
+// pushTTL is how long FCM keeps a push for a phone that is offline. A reminder
+// that is a day late is wrong.
+const pushTTL = 12 * time.Hour
+
+// fcmPusher sends through the Firebase Admin SDK (FCM HTTP v1).
+type fcmPusher struct{ client *messaging.Client }
+
+// NewFCMPusher opens FCM with the configured service account. Without one it
+// returns firebaseapp.ErrNotConfigured.
+func NewFCMPusher(ctx context.Context) (Pusher, error) {
+	app, err := firebaseapp.New(ctx)
+	if err != nil {
+		return nil, err
+	}
+	client, err := app.Messaging(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("fcm: %w", err)
+	}
+	return &fcmPusher{client}, nil
+}
+
+// Send delivers one push. Only "unregistered" is a dead token: a rejected payload
+// or a wrong project says nothing about the device.
+func (f *fcmPusher) Send(ctx context.Context, p Push) error {
+	ctx, cancel := context.WithTimeout(ctx, fcmTimeout)
+	defer cancel()
+	_, err := f.client.Send(ctx, message(p))
+	if messaging.IsUnregistered(err) {
+		return ErrDeadToken
+	}
+	return err
+}
+
+// message is the FCM form of a push. The Android channel is the one the app
+// creates for that kind of push; an alert about a deadline wakes the phone.
+func message(p Push) *messaging.Message {
+	ttl := pushTTL
+	channel, priority := "daily_digest", "normal"
+	if p.Data["type"] == "deadline_change" {
+		channel, priority = "deadline_change", "high"
+	}
+	return &messaging.Message{
+		//lint:ignore SA1019 the app registers FCM tokens, not installation IDs
+		Token:        p.Token,
+		Topic:        p.Topic,
+		Notification: &messaging.Notification{Title: p.Title, Body: p.Body},
+		Data:         p.Data,
+		Android: &messaging.AndroidConfig{
+			Priority: priority, TTL: &ttl,
+			Notification: &messaging.AndroidNotification{ChannelID: channel},
+		},
+	}
 }

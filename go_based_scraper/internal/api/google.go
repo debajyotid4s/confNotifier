@@ -1,10 +1,9 @@
-// Server-side Google ID token verification.
+// Google sign-in without Firebase, as app version 0.2.0 does it. Newer versions sign
+// in to Google through Firebase (firebase.go).
 //
-// A Google ID token is an RS256 JWT signed by Google. We verify the signature
-// against Google's public keys (JWKS), check expiry and audience, then read the
-// subject and email. We never trust the client: the token is fetched from the
-// Android app and must be validated server-side, exactly as the Python
-// verify_oauth2_token does.
+// A Google ID token is an RS256 JWT signed by Google. The signature is checked
+// against Google's published keys, then the issuer, audience and expiry. The
+// client is never trusted, exactly as Python's verify_oauth2_token.
 package api
 
 import (
@@ -14,148 +13,196 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"math/big"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
-const googleCertsURL = "https://accounts.google.com/o/oauth2/v2/keys"
+// googleKeysURL is the jwks_uri of https://accounts.google.com/.well-known/openid-configuration.
+const googleKeysURL = "https://www.googleapis.com/oauth2/v3/certs"
 
-// googleKeys caches Google's JWKS so we do not hit their certs endpoint on every
-// login. It is safe for concurrent use and refreshes after a short TTL.
-type googleKeys struct {
-	mu      sync.Mutex
-	keys    map[string]rsaPublicKey
-	fetched time.Time
-}
+const (
+	// googleKeysTTL is how long fetched keys are used; Google rotates them over days.
+	googleKeysTTL = time.Hour
+	// googleKeysRetry is the shortest time between two fetches, so that tokens
+	// naming an unknown key cannot make the server call Google every time.
+	googleKeysRetry = time.Minute
+)
 
-// rsaPublicKey is a decoded RS256 verification key.
-type rsaPublicKey struct {
-	key *rsa.PublicKey
-	kid string
-}
+// googleIssuers are the `iss` values Google documents for its ID tokens.
+var googleIssuers = []string{"https://accounts.google.com", "accounts.google.com"}
 
-var googleKeyCache = &googleKeys{}
+var (
+	errGoogleInvalid     = &apiError{http.StatusUnauthorized, "Invalid Google token"}
+	errGoogleUnavailable = &apiError{http.StatusServiceUnavailable, "Google sign-in is temporarily unavailable — try again"}
+)
 
-func (g *googleKeys) lookup(ctx context.Context, kid string) (*rsaPublicKey, error) {
-	g.mu.Lock()
-	if g.keys == nil || time.Since(g.fetched) > 5*time.Minute {
-		g.mu.Unlock()
-		if err := g.refresh(ctx); err != nil {
-			return nil, err
-		}
-		g.mu.Lock()
+// errKeysUnavailable means Google's keys could not be fetched, which says
+// nothing about the token.
+var errKeysUnavailable = errors.New("google signing keys unavailable")
+
+// verifyGoogle verifies a Google ID token issued to the app's web client.
+func (s *Server) verifyGoogle(r *http.Request, token string) (identity, *apiError) {
+	audience := getenvDefault("WEB_CLIENT_ID", getenvDefault("GOOGLE_CLIENT_ID", ""))
+	if audience == "" {
+		return identity{}, &apiError{http.StatusServiceUnavailable, "Google sign-in is not configured"}
 	}
-	defer g.mu.Unlock()
-	for _, k := range g.keys {
-		if k.kid == kid {
-			return &k, nil
-		}
-	}
-	return nil, errors.New("google signing key not found")
-}
-
-func (g *googleKeys) refresh(ctx context.Context) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, googleCertsURL, nil)
-	resp, err := client.Do(req)
+	claims, err := s.google.verify(r.Context(), token)
 	if err != nil {
-		return fmt.Errorf("fetch google certs: %w", err)
+		log.Printf("google token rejected: %v", err)
+		if errors.Is(err, errKeysUnavailable) {
+			return identity{}, errGoogleUnavailable
+		}
+		return identity{}, errGoogleInvalid
+	}
+	if err := checkIDTokenClaims(claims, audience); err != nil {
+		return identity{}, err
+	}
+	if claims.Subject == "" || claims.Email == "" {
+		return identity{}, &apiError{http.StatusBadRequest, "Google token missing sub/email"}
+	}
+	return identity{column: "google_subject_id", id: claims.Subject, email: claims.Email, ownsEmail: claims.ownsEmail()}, nil
+}
+
+// idTokenClaims is the subset of an ID token we read.
+type idTokenClaims struct {
+	jwt.RegisteredClaims
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+	HostedDomain  string `json:"hd"`
+}
+
+// ownsEmail reports whether Google is the authority for the address: only Gmail and
+// Workspace ones are certain to still belong to the account.
+func (c *idTokenClaims) ownsEmail() bool {
+	return c.EmailVerified && (c.HostedDomain != "" || strings.HasSuffix(strings.ToLower(c.Email), "@gmail.com"))
+}
+
+// checkIDTokenClaims validates the audience, issuer and expiry of a token whose
+// signature is already verified.
+func checkIDTokenClaims(c *idTokenClaims, audience string) *apiError {
+	if !slices.Contains(c.Audience, audience) || !isGoogleIssuer(c.Issuer) ||
+		c.ExpiresAt == nil || c.ExpiresAt.Before(time.Now()) {
+		return errGoogleInvalid
+	}
+	return nil
+}
+
+func isGoogleIssuer(iss string) bool { return slices.Contains(googleIssuers, iss) }
+
+// googleKeys holds Google's public keys by key id. Safe for concurrent use.
+type googleKeys struct {
+	url string
+
+	mu      sync.Mutex
+	keys    map[string]*rsa.PublicKey
+	fetched time.Time // last successful fetch
+	tried   time.Time // last fetch, successful or not
+}
+
+// verify checks an ID token's RS256 signature and returns its claims.
+func (g *googleKeys) verify(ctx context.Context, raw string) (*idTokenClaims, error) {
+	var claims idTokenClaims
+	_, err := jwt.ParseWithClaims(raw, &claims, func(t *jwt.Token) (any, error) {
+		kid, _ := t.Header["kid"].(string)
+		return g.lookup(ctx, kid)
+	}, jwt.WithValidMethods([]string{"RS256"}))
+	if err != nil {
+		return nil, err
+	}
+	return &claims, nil
+}
+
+// lookup returns the key named kid, fetching the keys when they are old or kid
+// is new. Keys already held keep working while Google cannot be reached.
+func (g *googleKeys) lookup(ctx context.Context, kid string) (*rsa.PublicKey, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key := g.keys[kid]
+	if key != nil && time.Since(g.fetched) < googleKeysTTL {
+		return key, nil
+	}
+	if g.keys == nil || time.Since(g.tried) > googleKeysRetry {
+		g.tried = time.Now()
+		keys, err := fetchGoogleKeys(ctx, g.url)
+		if err != nil {
+			log.Printf("google keys: %v", err)
+			if key == nil {
+				return nil, errKeysUnavailable
+			}
+			return key, nil
+		}
+		g.keys, g.fetched = keys, time.Now()
+		key = keys[kid]
+	}
+	if key == nil {
+		return nil, fmt.Errorf("unknown signing key %q", kid)
+	}
+	return key, nil
+}
+
+func fetchGoogleKeys(ctx context.Context, url string) (map[string]*rsa.PublicKey, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("google certs: %d", resp.StatusCode)
+		return nil, fmt.Errorf("%s returned %d", url, resp.StatusCode)
 	}
-	var jwks jwks
-	if err := json.NewDecoder(resp.Body).Decode(&jwks); err != nil {
-		return fmt.Errorf("parse google certs: %w", err)
+	var set struct {
+		Keys []jwk `json:"keys"`
 	}
-	keys := make(map[string]rsaPublicKey, len(jwks.Keys))
-	for _, k := range jwks.Keys {
-		pub, err := k.publicKey()
-		if err != nil {
-			continue // skip keys we cannot decode
+	if err := json.NewDecoder(resp.Body).Decode(&set); err != nil {
+		return nil, err
+	}
+	keys := make(map[string]*rsa.PublicKey, len(set.Keys))
+	for _, k := range set.Keys {
+		if pub, err := k.publicKey(); err == nil {
+			keys[k.Kid] = pub
 		}
-		keys[k.Kid] = rsaPublicKey{key: pub, kid: k.Kid}
 	}
-	g.keys = keys
-	g.fetched = time.Now()
-	return nil
+	if len(keys) == 0 {
+		return nil, errors.New("no usable RSA key in the response")
+	}
+	return keys, nil
 }
 
-type jwks struct {
-	Keys []jwk `json:"keys"`
-}
-
+// jwk is one RSA key of a JSON Web Key Set: base64url modulus and exponent.
 type jwk struct {
-	Kid  string   `json:"kid"`
-	Kty  string   `json:"kty"`
-	X5C  []string `json:"x5c"`
-	Kid2 string   `json:"x5t"`
+	Kid string `json:"kid"`
+	Kty string `json:"kty"`
+	N   string `json:"n"`
+	E   string `json:"e"`
 }
 
-// publicKey decodes the PEM certificate chain (x5c) into an RSA public key.
-func (j jwk) publicKey() (*rsa.PublicKey, error) {
-	if len(j.X5C) == 0 {
-		return nil, errors.New("no x5c")
+func (k jwk) publicKey() (*rsa.PublicKey, error) {
+	if k.Kty != "RSA" {
+		return nil, fmt.Errorf("key type %q is not RSA", k.Kty)
 	}
-	der, err := base64.StdEncoding.DecodeString(j.X5C[0])
+	n, err := base64.RawURLEncoding.DecodeString(k.N)
 	if err != nil {
 		return nil, err
 	}
-	cert, err := parseCert(der)
+	e, err := base64.RawURLEncoding.DecodeString(k.E)
 	if err != nil {
 		return nil, err
 	}
-	pub, ok := cert.PublicKey.(*rsa.PublicKey)
-	if !ok {
-		return nil, errors.New("google key is not RSA")
+	exponent := new(big.Int).SetBytes(e)
+	if len(n) < 256 || !exponent.IsInt64() || exponent.Int64() < 3 {
+		return nil, errors.New("weak or malformed RSA key")
 	}
-	return pub, nil
-}
-
-// verifyGoogleIDToken validates a Google ID token and returns its subject and email.
-func verifyGoogleIDToken(ctx context.Context, raw, audience string) (sub, email string, err error) {
-	p, err := decodeRS256(raw, func(kid string) (*rsaPublicKey, error) {
-		return googleKeyCache.lookup(ctx, kid)
-	})
-	if err != nil {
-		return "", "", errGoogle
-	}
-	if e := checkIDTokenClaims(p, audience); e != nil {
-		return "", "", e
-	}
-	return p.Subject, p.Email, nil
-}
-
-// checkIDTokenClaims validates the audience, issuer and expiry of a decoded RS256
-// ID token. It is pure (no network) so the gates can be tested offline.
-func checkIDTokenClaims(p *idTokenClaims, audience string) *apiError {
-	if audience != "" && !claimContains(p.Audience, audience) {
-		return errGoogle
-	}
-	if !isGoogleIssuer(p.Issuer) {
-		return errGoogle
-	}
-	if p.ExpiresAt.Time.Before(time.Now()) {
-		return errGoogle
-	}
-	return nil
-}
-
-// googleIssuers are the accepted `iss` values for a Google ID token. Google
-// rotates between the base accounts host and the o/oauth22 host; either is valid.
-var googleIssuers = []string{
-	"https://accounts.google.com",
-	"https://accounts.google.com/o/oauth22",
-}
-
-// isGoogleIssuer reports whether iss is a Google ID-token issuer.
-func isGoogleIssuer(iss string) bool {
-	for _, u := range googleIssuers {
-		if u == iss {
-			return true
-		}
-	}
-	return false
+	return &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(exponent.Int64())}, nil
 }

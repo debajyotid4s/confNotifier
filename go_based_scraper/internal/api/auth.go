@@ -1,8 +1,9 @@
 package api
 
 import (
-	"confnotifier/internal/store"
 	"net/http"
+
+	"confnotifier/internal/store"
 )
 
 // loginIn is the POST /auth/login body.
@@ -13,65 +14,43 @@ type loginIn struct {
 	DeviceInfo string `json:"device_info"`
 }
 
-// GRACE_PERIOD_DAYS is how long a soft-deleted account stays restorable.
+// gracePeriodDays is how long a soft-deleted account stays closed to sign-ins.
 const gracePeriodDays = 7
 
-// handleLogin verifies a provider token, find-or-creates the user, and issues a
-// JWT. Shared by both providers so the grace period, login metadata and
-// username-collision retries live in exactly one place.
+// handleLogin verifies a provider token, finds or creates the user, and issues a
+// JWT.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var body loginIn
 	if err := jsonBody(r, &body); err != nil || body.Provider == "" || body.IDToken == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "provider and id_token required"})
+		writeError(w, http.StatusBadRequest, "provider and id_token required")
 		return
 	}
-	if body.Provider != "google" && body.Provider != "firebase" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "provider must be 'google' or 'firebase'"})
+	verify := map[string]func(*http.Request, string) (identity, *apiError){
+		"google":   s.verifyGoogle,
+		"firebase": s.verifyFirebase,
+	}[body.Provider]
+	if verify == nil {
+		writeError(w, http.StatusBadRequest, "provider must be 'google' or 'firebase'")
 		return
 	}
-	if !s.limiter.allowed("rl:auth:" + body.Provider + ":" + clientIP(r)) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{"detail": "Too many login attempts — try again later"})
+	who, err := verify(r, body.IDToken)
+	if err != nil {
+		writeError(w, err.status, err.detail)
 		return
 	}
-
-	ip := clientIP(r)
-	if ip == "unknown" {
-		ip = ""
-	}
-	ua := r.Header.Get("User-Agent")
-	ctx := r.Context()
-
-	switch body.Provider {
-	case "google":
-		sub, email, err := s.verifyGoogle(ctx, body.IDToken)
-		if err != nil {
-			writeJSON(w, err.Status(), map[string]any{"detail": err.detail})
-			return
-		}
-		s.upsertUser(ctx, w, "google_subject_id", sub, email, body, ip, ua)
-	case "firebase":
-		uid, email, verified, err := verifyFirebaseIDToken(ctx, body.IDToken)
-		if err != nil {
-			writeJSON(w, err.Status(), map[string]any{"detail": err.detail})
-			return
-		}
-		if uid == "" || email == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "Firebase token missing uid/email"})
-			return
-		}
-		if !verified {
-			writeJSON(w, http.StatusForbidden, map[string]any{"detail": "Email not verified — check your inbox"})
-			return
-		}
-		s.upsertUser(ctx, w, "firebase_uid", uid, email, body, ip, ua)
-	}
+	s.signIn(w, r, who, body)
 }
 
-// handleLogout revokes the caller's tokens by bumping their token version.
+// handleLogout signs the caller out: every token of the account stops working, and
+// the device named in the optional body {"fcm_token": "..."} gets no more pushes.
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	uid := payloadFrom(r).Sub
-	if _, err := store.BumpTokenVersion(r.Context(), s.pool, uid); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "Logout failed — try again"})
+	var body deviceIn
+	if err := jsonBody(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON body")
+		return
+	}
+	if err := store.SignOut(r.Context(), s.pool, payloadFrom(r).Sub, body.FCMToken); err != nil {
+		writeDBError(w, "logout", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

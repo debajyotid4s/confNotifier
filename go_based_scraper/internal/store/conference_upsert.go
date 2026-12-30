@@ -10,7 +10,7 @@ import (
 // upsertConference inserts (or refreshes) the conference row and returns the
 // rows' final deadline values — the COALESCE result, not the extraction input —
 // so the child-table sync sees exactly what the wide columns now hold.
-func upsertConference(ctx context.Context, tx sqlExecer, conf map[string]any) (*SaveConferenceResult, map[string]any, error) {
+func upsertConference(ctx context.Context, tx DB, conf map[string]any) (*SaveConferenceResult, map[string]any, error) {
 	website := confStr(conf, "website")
 	dlCols, dlVals := deadlineColumns(conf)
 	allCols := append(baseColumns(), dlCols...)

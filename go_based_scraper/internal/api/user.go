@@ -3,66 +3,45 @@ package api
 
 import (
 	"net/http"
-	"time"
 
 	"confnotifier/internal/store"
 )
 
 // handleMe returns the caller's profile.
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	uid := payloadFrom(r).Sub
-	row := s.pool.QueryRow(r.Context(),
-		"SELECT username, email, created_at FROM users WHERE id = $1 AND deleted_at IS NULL", uid)
-	var username, email string
-	var created time.Time
-	if err := row.Scan(&username, &email, &created); err != nil {
-		if isNotFound(err) {
-			writeJSON(w, http.StatusNotFound, map[string]any{"detail": "User not found"})
-			return
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
+	var a account
+	err := s.pool.QueryRow(r.Context(),
+		"SELECT "+accountColumns+" FROM users WHERE id = $1 AND deleted_at IS NULL",
+		payloadFrom(r).Sub).Scan(a.scanTargets()...)
+	if isNotFound(err) {
+		writeError(w, http.StatusNotFound, "User not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id":         uid,
-		"username":   username,
-		"email":      email,
-		"created_at": created.UTC().Format(time.RFC3339),
-	})
+	if err != nil {
+		writeDBError(w, "me", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.json())
 }
 
-// handleDeleteMe soft-deletes the caller's account and revokes their tokens.
+// handleDeleteMe deletes the caller's sign-in from Firebase and soft-deletes the
+// account here, which revokes its tokens. Firebase comes first: if the database then
+// fails, the app's token still works and the request can simply be repeated.
 func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 	uid := payloadFrom(r).Sub
-	ctx := r.Context()
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
+	var firebaseUID *string
+	if err := s.pool.QueryRow(r.Context(), "SELECT firebase_uid FROM users WHERE id = $1", uid).Scan(&firebaseUID); err != nil {
+		writeDBError(w, "delete account", err)
 		return
 	}
-	defer tx.Rollback(ctx) // ignored if already committed
-
-	if _, err := tx.Exec(ctx, "DELETE FROM bookmarks WHERE user_id = $1", uid); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
-		return
+	if firebaseUID != nil {
+		if e := s.deleteFirebaseUser(r.Context(), *firebaseUID); e != nil {
+			writeError(w, e.status, e.detail)
+			return
+		}
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM device_tokens WHERE user_id = $1", uid); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
-		return
-	}
-	if _, err := tx.Exec(ctx, "UPDATE users SET deleted_at = now() WHERE id = $1", uid); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
-		return
-	}
-	// Bump inside the same transaction so revocation and soft-delete commit
-	// atomically: a failed commit rolls back both, leaving no deleted user with
-	// a still-valid token and no valid delete with a bumped version.
-	if _, err := store.BumpTokenVersionTx(ctx, tx, uid); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "Delete failed — try again"})
-		return
-	}
-	if err := tx.Commit(ctx); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
+	if err := store.DeleteAccount(r.Context(), s.pool, uid); err != nil {
+		writeDBError(w, "delete account", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

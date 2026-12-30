@@ -5,23 +5,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
-
-// sqlExecer is implemented by both *Pool and pgx.Tx, so a conference write and
-// its deadline rows can share one transaction.
-type sqlExecer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
 
 // syncDeadlineRows keeps the indexed child table in step with the wide columns.
 // effective holds the dates that ended up stored (post-COALESCE); conf supplies
 // the extraction's labels. A type with no stored date loses its child row, so
 // the API's COALESCE falls back to the wide column instead of a stale date.
-func syncDeadlineRows(ctx context.Context, db sqlExecer, confID int, effective map[string]any, conf map[string]any) error {
+func syncDeadlineRows(ctx context.Context, db DB, confID int, effective map[string]any, conf map[string]any) error {
 	for _, typ := range DeadlineTypes {
 		date := toString(effective[typ+"_deadline"])
 		label := toString(effective[typ+"_deadline_label"])

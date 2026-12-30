@@ -1,119 +1,116 @@
 // Internal endpoints called by scheduled jobs, gated by a shared secret.
 //
-//	POST /internal/notify-scraper-run  after a scraper pass: bust caches, digest push
+//	POST /internal/notify-scraper-run  after a scraper pass: digest push to every device
+//	POST /internal/notify-bookmarks    per-user alerts for bookmarked deadlines
 //	POST /internal/notify-digest       morning/evening broadcast to the topic
-//	POST /internal/notify-daily        one combined daily engagement pass
+//	POST /internal/notify-daily        digest and bookmark alerts in one call
 //
-// Each is idempotent within its window (an in-memory marker), so a cron misfire
-// cannot spam users. The durable per-user dedup lives in notification_log.
+// They only queue pushes in the outbox; the push worker delivers them. Each runs
+// once per window (store.RunOnce), so a cron misfire, two calls at the same time or
+// a restart cannot repeat a push.
 package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
-	"log"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"confnotifier/internal/store"
 )
 
-// strPtr returns &s, or nil when s is empty. The outbox takes *string targets
-// so a nil target means "not a device-token push" (a topic push) and vice versa.
-func strPtr(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-// enqueuePush records one durable outbox row for the notify-worker to deliver
-// via FCM. Exactly one of deviceToken/topic must be set. The enqueue never
-// touches Firebase: the worker claims the row, sends it, and records the
-// outcome (delivered, retried with backoff, or dead-lettered). This is why the
-// producer here reports enqueued counts, not FCM delivery counts.
-func enqueuePush(ctx context.Context, p *store.Pool, kind, body, deviceToken, topic string, data map[string]string) {
-	var dataJSON *string
-	if len(data) > 0 {
-		b, err := json.Marshal(data)
-		if err != nil {
-			log.Printf("enqueue outbox (%s): marshal data: %v", kind, err)
-			return
-		}
-		s := string(b)
-		dataJSON = &s
-	}
-	if _, err := store.EnqueueOutbox(ctx, p, kind, body,
-		strPtr(deviceToken), strPtr(topic), strPtr("Call4Paper"), dataJSON, nil); err != nil {
-		log.Printf("enqueue outbox (%s): %v", kind, err)
-	}
-}
-
 const (
-	internalRateLimit  = 10
-	internalRateWindow = 300 // seconds
+	pushTitle = "Call4Paper"
+	// broadcastTopic is the FCM topic every installed app subscribes to.
+	broadcastTopic = "all_users"
 )
 
-// internalMiddleware gates a handler on the shared NOTIFY_SECRET. The secret is
-// compared in constant time and the endpoint is rate limited per client IP.
-func (s *Server) internalMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	rl := NewRateLimiter(internalRateLimit, time.Duration(internalRateWindow)*time.Second)
+// internalOnly gates a handler on the shared NOTIFY_SECRET. The rate limit comes
+// first, so the secret cannot be guessed at speed.
+func internalOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !internalAuthorized(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"detail": "Invalid internal secret"})
+			writeError(w, http.StatusUnauthorized, "Invalid internal secret")
 			return
 		}
-		if !rl.allowed(clientIP(r)) {
-			rl.prune()
-			writeJSON(w, http.StatusTooManyRequests, map[string]any{"detail": "Too many requests — try again later"})
-			return
-		}
-		next.ServeHTTP(w, r)
+		next(w, r)
 	}
 }
 
 // internalAuthorized reports whether the request carries the notify secret.
 func internalAuthorized(r *http.Request) bool {
 	want := os.Getenv("NOTIFY_SECRET")
-	return want != "" && constantTimeCompare(r.Header.Get("X-Notify-Secret"), want)
+	got := r.Header.Get("X-Notify-Secret")
+	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
-// internalDetailed reports whether the caller is trusted, so /health may expose
-// a per-dependency breakdown.
-func internalDetailed(r *http.Request) bool { return internalAuthorized(r) }
+// startOfDay is midnight UTC, the start of the window of a daily push.
+func startOfDay() time.Time { return time.Now().UTC().Truncate(24 * time.Hour) }
 
-// handleScraperRun busts conference caches after a scraper pass and sends one
-// digest push. Caching is gone in the Go rebuild, so "busting caches" is a
-// no-op; the digest push remains.
-func (s *Server) handleScraperRun(w http.ResponseWriter, r *http.Request) {
-	if markers.already("notify:scraper-run:last", time.Duration(hourSeconds)*time.Second) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "devices": 0, "enqueued": 0,
-			"message": "Rate limited — digest enqueued",
-		})
-		return
+// PushQueued signals that pushes are waiting in the outbox, for a worker in this
+// process. Signals that nobody took yet are merged into one.
+func (s *Server) PushQueued() <-chan struct{} { return s.pushQueued }
+
+// queueOnce runs a job that queues pushes, at most once since the given time, and
+// then wakes the push worker.
+func (s *Server) queueOnce(ctx context.Context, task string, since time.Time, job func(pgx.Tx) (bool, error)) (bool, error) {
+	ran, err := store.RunOnce(ctx, s.pool, task, since, job)
+	if ran {
+		select {
+		case s.pushQueued <- struct{}{}:
+		default:
+		}
 	}
-	tokens, terr := allDeviceTokens(r.Context(), s.pool)
-	if terr != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
-		return
-	}
-	if len(tokens) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "devices": 0, "enqueued": 0, "message": "No devices",
-		})
-		return
-	}
-	body := digestBody(r.Context(), s.pool, "morning")
-	for _, tok := range tokens {
-		enqueuePush(r.Context(), s.pool, "digest", body, tok, "",
-			map[string]string{"type": "daily_digest", "screen": "calendar"})
-	}
-	markers.set("notify:scraper-run:last")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "devices": len(tokens), "enqueued": len(tokens), "message": body,
+	return ran, err
+}
+
+// broadcastOnce queues one push to every installed app, unless this task already
+// did today.
+func (s *Server) broadcastOnce(ctx context.Context, task, body string, data map[string]string) (bool, error) {
+	topic, title, payload := broadcastTopic, pushTitle, pushData(data)
+	return s.queueOnce(ctx, task, startOfDay(), func(tx pgx.Tx) (bool, error) {
+		_, err := store.EnqueueOutbox(ctx, tx, "digest", body, nil, &topic, &title, &payload, nil)
+		return true, err
 	})
+}
+
+// pushData encodes a push's data fields. A string map always encodes.
+func pushData(data map[string]string) string {
+	b, _ := json.Marshal(data)
+	return string(b)
+}
+
+// handleScraperRun queues one digest push per registered device, at most hourly.
+func (s *Server) handleScraperRun(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	message, devices := "Already sent within the hour", 0
+	body := digestBody(ctx, s.pool, "morning")
+	_, err := s.queueOnce(ctx, "push:scraper-run", time.Now().Add(-time.Hour), func(tx pgx.Tx) (bool, error) {
+		tokens, err := allDeviceTokens(ctx, tx)
+		if err != nil {
+			return false, err
+		}
+		if len(tokens) == 0 {
+			message = "No devices"
+			return false, nil
+		}
+		message, devices = body, len(tokens)
+		data := pushData(map[string]string{"type": "daily_digest", "screen": "calendar"})
+		pushes := make([]store.Push, 0, len(tokens))
+		for _, token := range tokens {
+			pushes = append(pushes, store.Push{Kind: "digest", Title: pushTitle, Body: body, Data: data, DeviceToken: token})
+		}
+		return true, store.EnqueuePushes(ctx, tx, pushes, nil)
+	})
+	if err != nil {
+		writeDBError(w, "queue digest pushes", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "devices": devices, "enqueued": devices, "message": message})
 }
 
 // handleNotifyDigest broadcasts the morning or evening digest to the topic.
@@ -123,58 +120,44 @@ func (s *Server) handleNotifyDigest(w http.ResponseWriter, r *http.Request) {
 		timeOfDay = "morning"
 	}
 	if timeOfDay != "morning" && timeOfDay != "evening" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "time_of_day must be morning or evening"})
-		return
-	}
-	marker := "notify:digest:" + timeOfDay + ":" + nowDate()
-	if markers.already(marker, time.Duration(daySeconds)*time.Second) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": false, "message": "Already sent today"})
+		writeError(w, http.StatusBadRequest, "time_of_day must be morning or evening")
 		return
 	}
 	body := digestBody(r.Context(), s.pool, timeOfDay)
-	enqueuePush(r.Context(), s.pool, "digest", body, "", s.notifyCfg.broadcastTopic,
-		map[string]string{"type": "reminder", "screen": "upcoming"})
-	markers.set(marker)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "sent": true, "topic": s.notifyCfg.broadcastTopic, "body": body,
-	})
-}
-
-// handleNotifyDaily runs one combined daily pass: broadcast the digest, then
-// delegate the bookmark alerts to their own handler (which has its own marker).
-func (s *Server) handleNotifyDaily(w http.ResponseWriter, r *http.Request) {
-	marker := "notify:daily:" + nowDate()
-	if markers.already(marker, time.Duration(daySeconds)*time.Second) {
+	sent, err := s.broadcastOnce(r.Context(), "push:digest:"+timeOfDay, body, map[string]string{"type": "reminder", "screen": "upcoming"})
+	if err != nil {
+		writeDBError(w, "queue digest", err)
+		return
+	}
+	if !sent {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": false, "message": "Already sent today"})
 		return
 	}
-	results := map[string]any{"ok": true}
-	body := digestBody(r.Context(), s.pool, "morning")
-	enqueuePush(r.Context(), s.pool, "digest", body, "", s.notifyCfg.broadcastTopic,
-		map[string]string{"type": "daily_digest", "screen": "upcoming"})
-	results["broadcast"] = map[string]any{"sent": true, "body": body}
-	results["bookmarks"] = s.doNotifyBookmarks(r.Context())
-	markers.set(marker)
-	writeJSON(w, http.StatusOK, results)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "sent": true, "topic": broadcastTopic, "body": body,
+	})
 }
 
-// record marks enqueued alerts so they are not re-targeted on the next pass,
-// returning the count persisted. Because the producer now enqueues every target
-// (the worker delivers), every target row is logged for dedup. A 'changed' alert
-// supersedes a pending 'approaching' row.
-func recordDelivered(ctx context.Context, p *store.Pool, rows []bookmarkTargetRow) int {
-	entries := make([]store.NotificationEntry, 0, len(rows))
-	for _, row := range rows {
-		entries = append(entries, store.NotificationEntry{
-			UserID:       row.UserID,
-			ConferenceID: row.ConferenceID,
-			DeadlineType: row.DeadlineType,
-			DeadlineDate: row.DeadlineDate,
-			Reason:       row.Reason,
-		})
+// handleNotifyDaily broadcasts the digest, then queues the bookmark alerts. When
+// only the alerts fail, the digest is not repeated: "ok" is false and
+// /internal/notify-bookmarks can be called again.
+func (s *Server) handleNotifyDaily(w http.ResponseWriter, r *http.Request) {
+	body := digestBody(r.Context(), s.pool, "morning")
+	sent, err := s.broadcastOnce(r.Context(), "push:daily", body, map[string]string{"type": "daily_digest", "screen": "upcoming"})
+	if err != nil {
+		writeDBError(w, "queue digest", err)
+		return
 	}
-	if _, err := store.RecordNotifications(ctx, p, entries); err != nil {
-		return 0
+	if !sent {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": false, "message": "Already sent today"})
+		return
 	}
-	return len(entries)
+	bookmarks, err := s.queueBookmarkAlerts(r.Context())
+	if err != nil {
+		logDBError("bookmark alerts", err)
+		bookmarks = map[string]any{"ok": false, "error": "Could not queue bookmark alerts"}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": err == nil, "broadcast": map[string]any{"sent": true, "body": body}, "bookmarks": bookmarks,
+	})
 }

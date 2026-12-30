@@ -1,8 +1,5 @@
-// Internal notification helpers: idempotency markers, FCM wrappers and
-// bookmark-alert targeting (digest copy lives in notify_digest.go). Redis was
-// dropped in the Go rebuild; the durable notification_log dedup is the
-// correctness backstop, so a lost marker (after a restart) only risks a single
-// duplicate send within the window.
+// Push helpers: the device list and alert copy (digest copy lives in
+// notify_digest.go).
 package api
 
 import (
@@ -10,59 +7,20 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"confnotifier/internal/store"
 )
 
-const (
-	daySeconds  = 24 * 3600
-	hourSeconds = 3600
-)
-
-// marker is a per-process "already sent" guard.
-type marker struct {
-	mu    sync.Mutex
-	marks map[string]time.Time
-}
-
-func (m *marker) already(key string, window time.Duration) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if t, ok := m.marks[key]; ok {
-		if time.Since(t) < window {
-			return true
-		}
-		delete(m.marks, key)
-	}
-	return false
-}
-
-func (m *marker) set(key string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.marks[key] = time.Now()
-}
-
-var markers = &marker{marks: make(map[string]time.Time)}
-
-// allDeviceTokens returns every non-null FCM token.
-func allDeviceTokens(ctx context.Context, p *store.Pool) ([]string, error) {
-	rows, err := p.Query(ctx, "SELECT fcm_token FROM device_tokens WHERE fcm_token IS NOT NULL")
+// allDeviceTokens returns every registered FCM token.
+func allDeviceTokens(ctx context.Context, db store.DB) ([]string, error) {
+	rows, err := db.Query(ctx, "SELECT fcm_token FROM device_tokens")
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var tokens []string
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
-			return nil, err
-		}
-		tokens = append(tokens, t)
-	}
-	return tokens, nil
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // Alert is one pending push for one user.

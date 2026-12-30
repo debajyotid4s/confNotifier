@@ -89,11 +89,16 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 
 ### How the API Stays Fast
 
-- One query per request: the conference SELECT LEFT JOINs the normalized deadline child table twice (abstract / full paper) with wide-column fallback expressed once in SQL.
-- `pgx` connection pool with a server-side statement timeout (`DB_STATEMENT_TIMEOUT_MS`); a slow query cannot pin pooled connections.
+- One query per read: a single conference SELECT resolves both deadlines and is shared by every endpoint.
+- `pgx` connection pool with a server-side statement timeout (8 s); a slow query cannot pin pooled connections.
 - Partial indexes on the exact predicates the hot queries use (deadline ranges, unnotified rows, soft-deleted-free user lookups).
-- gzip on JSON responses; rate limiting on public conference reads; per-user bookmark state layered onto the shared payload.
-- Auth: Firebase ID tokens verified into HS256 JWTs with token-version counters in Postgres (revocation is a column bump — no Redis).
+- gzip on JSON responses.
+- Rate limiting on every route: token buckets per account or address, reported with the standard `RateLimit` headers and `Retry-After`.
+- An unreachable database is a 503, never an empty list or a sign-out.
+- Every path is served at the root (what the app calls) and under `/api/v1`; the contract is `go_based_scraper/docs/api-spec.yaml`.
+- Every write is one transaction: a sign-in, a recheck of a conference or a delivered push is saved completely or not at all, and a job that already ran today is known after a restart.
+- `next_deadline` names the deadline that is still open, so a conference whose abstract deadline has passed shows its full paper date.
+- Auth: Firebase (email and password with a verified address, or Google) proves who the user is; the API turns that into an HS256 JWT with a token-version counter in Postgres (revocation is a column bump — no Redis). A password reset ends every older session.
 
 ---
 
@@ -114,7 +119,7 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 | **LLM** | Groq `gpt-oss-120b` (OpenAI-compatible, per-key rate-limit pool) | Structured extraction with JSON repair |
 | **Database** | Neon PostgreSQL | Conferences, seen-links state machine, users, devices, outbox |
 | **API** | Go, `pgx` pool, no Redis | REST backend; Postgres is the single source of truth |
-| **Auth** | Firebase Auth + JWT | Passwordless, revocable tokens (token-version counters) |
+| **Auth** | Firebase Auth + JWT | Email and password or Google, verified address, password reset, revocable sessions |
 | **Telegram** | Bot API | Deadline changes, daily digest |
 | **Android** | Kotlin, Compose, Material3, Hilt, Room | Calendar, bookmarks, offline cache, push |
 | **Push** | Firebase Cloud Messaging | Targeted alerts via durable outbox, dead-token pruning |
@@ -132,8 +137,8 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 | Confidence threshold | **≥0.75** |
 | Notification window | **30 days** before deadline |
 | Deadline types tracked | **2** (abstract, full paper — announced; others dropped pre-storage) |
-| Public API rate limit | **60 req/min/IP** (auth: 10/min) |
-| Tests | **252 unit** (+56 Postgres-backed, run in CI) |
+| API rate limits | **60 reads/min**, **30 writes/min** per user, **10 sign-ins/min** per address |
+| Tests | **246 unit** (+68 with Postgres or the Firebase emulator, run in CI) |
 | Android min / target SDK | **24 / 35** |
 
 ---
@@ -149,7 +154,7 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 - **Legacy columns retired and dropped** — `submission_deadline(_2)` are gone from the schema; only the named deadline columns are read or written.
 - **One pool everywhere** — scraper and API both run on `pgx` pools with server-side statement timeouts; Postgres is the single source of truth (Redis was dropped: no cache-generation counters, no sent-markers to keep in sync).
 - **Revocation fails closed** — JWT revocation is a `users.token_version` bump in Postgres; a token check never passes because an external cache was down.
-- **Idempotent internal endpoints** — every `/internal/*` job is gated by a shared secret (`X-Notify-Secret`) and its effects recorded durably in Postgres, so cron double-fires never spam users.
+- **Idempotent internal endpoints** — every `/internal/*` job is gated by a shared secret (`X-Notify-Secret`) and claims its run in Postgres in the same transaction as the pushes it queues, so a repeat, even after a restart, is answered with "already sent".
 - **Room cache** — the Android app works offline after first load with TTL-based freshness.
 
 ---
@@ -161,10 +166,10 @@ Two layers (`internal/conf` URL canonicalisation + edition identity, in-memory i
 | `go_based_scraper/` | Go module: scraper, Telegram digest, API and worker |
 | `config/sources.json` | Every site the scraper watches |
 | `db/` | `schema_base.sql`, `maint.sh`, and one-off scripts in `cleanup/` |
-| `.github/workflows/` | `scrape` (4×/day), `verify` (3×/day), `telegram` (daily digest), `ci` (tests and Docker images), `db-check` (manual) |
+| `.github/workflows/` | `scrape` (4×/day), `verify` (3×/day), `telegram` (daily digest), `app-push` (Android pushes; off until the API is back), `ci` (tests and Docker images), `db-check` (manual) |
 | `Call4Paper/` | Android app |
-| `docs/` | Migration plan, app worklist, architecture diagram |
-| `render.yaml` | API deployment, for later |
+| `docs/` | App worklist, migration plan, architecture diagram |
+| `render.yaml` | API deployment: one free Render service |
 
 ---
 
@@ -186,7 +191,7 @@ TEST_DATABASE_URL=postgresql://... DATABASE_URL=postgresql://... go test -tags i
 
 The CI pipeline (`.github/workflows/ci.yml`) builds the schema from nothing on every push, then runs format/vet/race tests, the Postgres-backed integration suite, and builds both Docker images.
 
-Deployment: `scrape`, `verify` and `telegram` run on GitHub Actions schedules (a manual `scrape` is a dry run unless unticked); the API and its push worker share one image (`go_based_scraper/Dockerfile.api`) for Render; Neon Postgres — no Redis.
+Deployment: `scrape`, `verify` and `telegram` run on GitHub Actions schedules (a manual `scrape` is a dry run unless unticked); the API, which also delivers the pushes, is one free Render service (`render.yaml`); Neon Postgres — no Redis.
 
 ---
 
@@ -200,7 +205,6 @@ Deployment: `scrape`, `verify` and `telegram` run on GitHub Actions schedules (a
 - [ ] **ICLR/NeurIPS/ICML integration** — expand beyond Bangladesh to major international conferences
 - [ ] **Smart reminders** — increase notification frequency as a deadline approaches (weekly → daily → hourly)
 - [ ] **Previous-deadline exposure in the API contract** — surface `deadline_previous` so the app can show "extended" chips like the Telegram channel does (see `docs/ANDROID_APP_TODO.md`)
-- [ ] **Token refresh endpoint** — remove the weekly forced re-login (see `docs/ANDROID_APP_TODO.md`)
 - [ ] **iOS app** — SwiftUI companion for iPhone users
 - [ ] **Web dashboard** — browser interface for researchers without Android devices
 

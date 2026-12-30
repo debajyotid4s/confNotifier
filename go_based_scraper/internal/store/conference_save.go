@@ -64,7 +64,7 @@ func SaveConference(ctx context.Context, p *Pool, conf map[string]any, existingI
 // edition identity (existingID). Only non-NULL new values overwrite, so a thin
 // re-extraction never erases stored detail, and a deadline never moves
 // back. Mirrors Python _update_conference otherwise.
-func updateConference(ctx context.Context, tx sqlExecer, conf map[string]any, existingID int) (*SaveConferenceResult, map[string]any, error) {
+func updateConference(ctx context.Context, tx DB, conf map[string]any, existingID int) (*SaveConferenceResult, map[string]any, error) {
 	dlCols, dlVals := deadlineColumns(conf)
 	args := make([]any, 0, len(dlVals)+8)
 	setParts := make([]string, 0, len(dlCols)+8)

@@ -1,13 +1,13 @@
-// Small shared helpers: env defaults, client IP, constant-time compare.
+// Small shared helpers: env defaults, client IP, JSON null.
 package api
 
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -45,45 +45,36 @@ func getenvDefault(key, def string) string {
 	return def
 }
 
-// constantTimeCompare checks two strings in time proportional to the shorter
-// one only, avoiding timing leaks on the internal secret.
-func constantTimeCompare(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// clientIP best-effort client address. X-Forwarded-For is trusted only when
-// TRUST_PROXY is on (default, since we sit behind Render's proxy); with it off
-// a direct deployment cannot bypass the limit by spoofing the header.
+// clientIP is the address of the caller, for rate limits and the login history.
+// Behind a proxy (TRUST_PROXY, on by default) it comes from CF-Connecting-IP:
+// Render serves through Cloudflare, which sets that header itself. The first
+// X-Forwarded-For entry is only the fallback, since a client can invent it.
+// With TRUST_PROXY=0 both are ignored.
 func clientIP(r *http.Request) string {
 	if getenvDefault("TRUST_PROXY", "1") == "1" {
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			return strings.TrimSpace(strings.Split(forwarded, ",")[0])
+		if ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); ip != "" {
+			return ip
 		}
+		first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-For"), ",")
+		if ip := strings.TrimSpace(first); ip != "" {
+			return ip
+		}
+	}
+	// Without the port, which changes with every connection.
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
 	}
 	return r.RemoteAddr
 }
 
 // optStr returns s, or nil (JSON null) when s is empty. The Python contract
-// serialises a NULL database column to JSON null; Go's string scan collapses
-// NULL to "", so we map "" back to nil to keep the wire shape identical.
+// serialises a NULL database column to JSON null; the queries read
+// NULL as "", so we map "" back to nil to keep the wire shape identical.
 func optStr(s string) any {
 	if s == "" {
 		return nil
 	}
 	return s
-}
-
-// strconvParse is a thin strconv.Atoi wrapper for path/query ints.
-func strconvParse(s string) (int, error) {
-	return strconv.Atoi(s)
 }
 
 // nowDate returns today's date as a YYYY-MM-ISO string (UTC), for deadline

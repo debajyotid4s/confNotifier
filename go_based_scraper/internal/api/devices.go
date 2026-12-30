@@ -25,25 +25,23 @@ func (s *Server) handleUpsertDevice(w http.ResponseWriter, r *http.Request) {
 	userID := payloadFrom(r).Sub
 	var body deviceIn
 	if err := jsonBody(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "fcm_token required"})
+		writeError(w, http.StatusBadRequest, "fcm_token required")
 		return
 	}
 	token := strings.TrimSpace(body.FCMToken)
 	if len(token) < minFCMToken || len(token) > maxFCMToken {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "Invalid fcm_token"})
+		writeError(w, http.StatusBadRequest, "Invalid fcm_token")
 		return
 	}
 	if err := store.UpsertDeviceToken(r.Context(), s.pool, userID, token); err != nil {
 		if errors.Is(err, store.ErrDeviceConflict) {
-			writeJSON(w, http.StatusConflict, map[string]any{"detail": "Token already registered to another user"})
+			writeError(w, http.StatusConflict, "Token already registered to another user")
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
+		writeDBError(w, "register device", err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_, _ = w.Write([]byte(`{"ok":true}`))
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
 }
 
 // handleDeleteDevice removes the caller's FCM token.
@@ -51,7 +49,7 @@ func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
 	userID := payloadFrom(r).Sub
 	token := r.PathValue("token")
 	if err := store.DeleteDeviceToken(r.Context(), s.pool, userID, token); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "internal server error"})
+		writeDBError(w, "remove device", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
