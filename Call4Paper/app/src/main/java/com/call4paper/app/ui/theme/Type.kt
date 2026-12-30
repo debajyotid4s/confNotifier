@@ -2,92 +2,53 @@ package com.call4paper.app.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.call4paper.app.R
 
-private val DisplaySerif = FontFamily.Serif
-private val BodySans = FontFamily.Default
-
-val AppTypography = Typography(
-    // Display — month header "August 2026" and similar hero text: bold, ink-forward, used sparingly
-    displaySmall = TextStyle(
-        fontFamily = DisplaySerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.5).sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = DisplaySerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = DisplaySerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = 0.sp
-    ),
-    // Workmanlike body — everything else
-    titleLarge = TextStyle(
-        fontFamily = DisplaySerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = BodySans,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.1.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = BodySans,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = BodySans,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.2.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = BodySans,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.2.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = BodySans,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.2.sp
-    ),
-    // Metadata — dates, organizer, website: smaller, muted by color not weight
-    labelMedium = TextStyle(
-        fontFamily = BodySans,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.3.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = BodySans,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
-    )
+// One file per weight: Android 7 cannot use variable fonts. All three are under the SIL
+// Open Font License.
+private val Serif = FontFamily(Font(R.font.source_serif_semibold, FontWeight.SemiBold))
+private val Sans = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold)
 )
+private val Mono = FontFamily(Font(R.font.plex_mono_medium, FontWeight.Medium))
+
+private fun serif(size: Int, line: Int) =
+    TextStyle(fontFamily = Serif, fontWeight = FontWeight.SemiBold, fontSize = size.sp, lineHeight = line.sp, letterSpacing = (-0.2).sp)
+
+private fun sans(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+    TextStyle(fontFamily = Sans, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp)
+
+private fun mono(size: Int, line: Int) =
+    TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp)
+
+/** Serif for titles, Inter for reading. Dates and numbers use [MonoText]. */
+val AppTypography = Typography(
+    headlineLarge = serif(32, 38),
+    headlineMedium = serif(26, 32),
+    headlineSmall = serif(22, 28),
+    titleLarge = serif(20, 26),
+    titleMedium = serif(18, 24),
+    titleSmall = sans(15, 20, FontWeight.SemiBold),
+    bodyLarge = sans(16, 24),
+    bodyMedium = sans(15, 22),
+    bodySmall = sans(13, 18),
+    labelLarge = sans(15, 20, FontWeight.Medium),
+    labelMedium = sans(13, 16, FontWeight.Medium),
+    labelSmall = sans(12, 16, FontWeight.Medium)
+)
+
+object MonoText {
+    /** The days left on a conference page. */
+    val huge = mono(56, 60)
+    /** The days left on a card. */
+    val big = mono(28, 32)
+    val body = mono(14, 20)
+    /** Section labels, written in capitals. */
+    val label = mono(12, 16).copy(letterSpacing = 0.8.sp)
+}

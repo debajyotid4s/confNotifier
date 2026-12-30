@@ -1,7 +1,12 @@
 package com.call4paper.app.data.remote
 
 import kotlinx.serialization.Serializable
-import retrofit2.http.*
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
 
 @Serializable
 data class AuthRequest(
@@ -12,10 +17,7 @@ data class AuthRequest(
 )
 
 @Serializable
-data class AuthResponse(val token: String, val user: UserDto)
-
-@Serializable
-data class UserDto(val id: String, val username: String, val email: String, val created_at: String? = null)
+data class AuthResponse(val token: String)
 
 @Serializable
 data class ConferenceDto(
@@ -25,46 +27,50 @@ data class ConferenceDto(
     val end_date: String? = null,
     val website: String? = null,
     val location: String? = null,
-    val status: String? = null,
     val organizer: String? = null,
     val category: String? = null,
     val abstract_deadline: String? = null,
     val full_paper_deadline: String? = null,
-    val description: String? = null,
-    val bookmarked: Boolean? = null
+    val abstract_deadline_previous: String? = null,
+    val full_paper_deadline_previous: String? = null,
+    val description: String? = null
 )
 
+/** The backend. The contract is go_based_scraper/docs/api-spec.yaml. */
 interface ApiService {
-    @POST("auth/login")
-    suspend fun login(@Body body: AuthRequest): AuthResponse
-
-    @POST("auth/logout")
-    suspend fun logout()
-
-    @GET("me")
-    suspend fun getMe(): UserDto
-
-    @retrofit2.http.DELETE("me")
-    suspend fun deleteMe(): Map<String, Boolean>
-
-    @GET("conferences/calendar")
-    suspend fun getCalendar(@Query("month") month: String): List<ConferenceDto>
-
-    @GET("conferences/upcoming")
-    suspend fun getUpcoming(@Query("limit") limit: Int = 30): List<ConferenceDto>
+    /** At most [PAGE] conferences at a time, newest first. */
+    @GET("conferences")
+    suspend fun getConferences(@Query("offset") offset: Int, @Query("limit") limit: Int = PAGE): List<ConferenceDto>
 
     @GET("conferences/{id}")
     suspend fun getConference(@Path("id") id: Int): ConferenceDto
+
+    @POST("auth/login")
+    suspend fun login(@Body body: AuthRequest): AuthResponse
+
+    /** [body] may name the device (`fcm_token`) that stops getting pushes. */
+    @POST("auth/logout")
+    suspend fun logout(@Body body: Map<String, String>)
+
+    @DELETE("me")
+    suspend fun deleteMe()
 
     @GET("me/bookmarks")
     suspend fun getBookmarks(): List<ConferenceDto>
 
     @POST("me/bookmarks/{id}")
-    suspend fun addBookmark(@Path("id") id: Int): Map<String, Boolean>
+    suspend fun addBookmark(@Path("id") id: Int)
 
-    @retrofit2.http.DELETE("me/bookmarks/{id}")
+    @DELETE("me/bookmarks/{id}")
     suspend fun removeBookmark(@Path("id") id: Int)
 
     @POST("me/devices")
-    suspend fun postDevice(@Body body: Map<String, String>): Map<String, Boolean>
+    suspend fun postDevice(@Body body: Map<String, String>)
+
+    @DELETE("me/devices/{token}")
+    suspend fun deleteDevice(@Path("token") token: String)
+
+    companion object {
+        const val PAGE = 100
+    }
 }

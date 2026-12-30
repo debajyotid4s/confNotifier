@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For what Android draws itself: the start screen and notifications. The app's own
+     colours are in ui/theme/Theme.kt. -->
+<resources>
+    <color name="paper">#FAF9F5</color>
+    <color name="accent">#1A56C4</color>
+</resources>

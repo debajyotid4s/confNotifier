@@ -4,30 +4,25 @@ import android.content.Context
 import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.call4paper.app.BuildConfig
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private const val TAG = "GoogleAuth"
 
-private val WEB_CLIENT_ID: String
-    get() = com.call4paper.app.BuildConfig.WEB_CLIENT_ID
-
-suspend fun getGoogleIdToken(ctx: Context): String? = withContext(Dispatchers.Main) {
-    try {
-        val option = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(WEB_CLIENT_ID)
-            .build()
-        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-        val cm = CredentialManager.create(ctx)
-        val result = cm.getCredential(ctx, request)
-        val cred = GoogleIdTokenCredential.createFrom(result.credential.data)
-        Log.d(TAG, "Google id_token obtained for ${cred.id}")
-        cred.idToken
-    } catch (e: Exception) {
-        Log.e(TAG, "Google credential failed", e)
+/**
+ * Shows Google's "Sign in with Google" dialog and returns the ID token for Firebase, or
+ * null when the user closed it. [activity] must be the activity on screen.
+ */
+suspend fun getGoogleIdToken(activity: Context): String? {
+    val option = GetSignInWithGoogleOption.Builder(BuildConfig.WEB_CLIENT_ID).build()
+    val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+    return try {
+        val result = CredentialManager.create(activity).getCredential(activity, request)
+        GoogleIdTokenCredential.createFrom(result.credential.data).idToken
+    } catch (e: GetCredentialCancellationException) {
+        Log.i(TAG, "Google sign-in closed: ${e.message}")
         null
     }
 }

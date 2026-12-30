@@ -1,73 +1,121 @@
 package com.call4paper.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Seed #1A2B4C — academic ink/navy. Red is wired as error/urgent, not a floating hex.
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF1A2B4C),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD9E3FF),
-    onPrimaryContainer = Color(0xFF001A3E),
-    secondary = Color(0xFF535F70),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE2EAF9),
-    onSecondaryContainer = Color(0xFF121C2B),
-    tertiary = Color(0xFF6B5778),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFF2DAFF),
-    onTertiaryContainer = Color(0xFF251544),
-    background = Color(0xFFF8F9FF),
-    onBackground = Color(0xFF1A1C1E),
-    surface = Color(0xFFF8F9FF),
-    onSurface = Color(0xFF1A1C1E),
-    surfaceVariant = Color(0xFFE1E2EC),
-    onSurfaceVariant = Color(0xFF44474E),
-    outline = Color(0xFF74777F),
-    outlineVariant = Color(0xFFC4C6D0),
-    error = Color(0xFFE53935),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002)
+/**
+ * Every colour of the app. Paper is the background and ink the text; the accent marks
+ * what can still be done. Text on its background keeps a contrast of 4.5 or more, which
+ * ThemeTest checks.
+ */
+@Immutable
+data class AppColors(
+    val paper: Color,
+    val card: Color,
+    val shade: Color,
+    val ink: Color,
+    val inkSoft: Color,
+    val inkFaint: Color,
+    val line: Color,
+    val lineStrong: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val good: Color,
+    val goodSoft: Color,
+    val warn: Color,
+    val warnSoft: Color,
+    val bad: Color,
+    val badSoft: Color
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFAAC7FF),
-    onPrimary = Color(0xFF0A305F),
-    primaryContainer = Color(0xFF284777),
-    onPrimaryContainer = Color(0xFFD9E3FF),
-    secondary = Color(0xFFBCC7DB),
-    onSecondary = Color(0xFF253141),
-    secondaryContainer = Color(0xFF3E4758),
-    onSecondaryContainer = Color(0xFFE2EAF9),
-    tertiary = Color(0xFFD9B9E5),
-    onTertiary = Color(0xFF3F2A4A),
-    tertiaryContainer = Color(0xFF564163),
-    onTertiaryContainer = Color(0xFFF2DAFF),
-    background = Color(0xFF121315),
-    onBackground = Color(0xFFE2E2E6),
-    surface = Color(0xFF121315),
-    onSurface = Color(0xFFE2E2E6),
-    surfaceVariant = Color(0xFF44474E),
-    onSurfaceVariant = Color(0xFFC4C6D0),
-    outline = Color(0xFF8E9199),
-    outlineVariant = Color(0xFF44474E),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6)
+val LightColors = AppColors(
+    paper = Color(0xFFFAF9F5),
+    card = Color(0xFFFFFFFF),
+    shade = Color(0xFFF1F1E8),
+    ink = Color(0xFF141413),
+    inkSoft = Color(0xFF44443E),
+    inkFaint = Color(0xFF66665F),
+    line = Color(0x1F141413),
+    lineStrong = Color(0x40141413),
+    accent = Color(0xFF1A56C4),
+    accentSoft = Color(0xFFE3EDFC),
+    good = Color(0xFF1E6B3A),
+    goodSoft = Color(0xFFE4F2E8),
+    warn = Color(0xFF854E00),
+    warnSoft = Color(0xFFFBF0DA),
+    bad = Color(0xFFB22020),
+    badSoft = Color(0xFFFBE9E8)
+)
+
+val DarkColors = AppColors(
+    paper = Color(0xFF1A1916),
+    card = Color(0xFF232019),
+    shade = Color(0xFF2E2A23),
+    ink = Color(0xFFF5F3EC),
+    inkSoft = Color(0xFFCECABE),
+    inkFaint = Color(0xFFA5A195),
+    line = Color(0x24F5F3EC),
+    lineStrong = Color(0x4DF5F3EC),
+    accent = Color(0xFF82A9F4),
+    accentSoft = Color(0xFF22304D),
+    good = Color(0xFF6BCF94),
+    goodSoft = Color(0xFF1D3326),
+    warn = Color(0xFFF0A94A),
+    warnSoft = Color(0xFF3A2C15),
+    bad = Color(0xFFF29496),
+    badSoft = Color(0xFF402223)
+)
+
+private val LocalColors = staticCompositionLocalOf { LightColors }
+
+/** The colours in use. */
+val colors: AppColors
+    @Composable get() = LocalColors.current
+
+/** The same colours for the Material parts: switches, fields, dialogs, the bottom bar. */
+private fun AppColors.scheme(dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+    primary = accent,
+    onPrimary = paper,
+    primaryContainer = accentSoft,
+    onPrimaryContainer = accent,
+    secondary = inkSoft,
+    onSecondary = paper,
+    secondaryContainer = accentSoft,
+    onSecondaryContainer = accent,
+    background = paper,
+    onBackground = ink,
+    surface = paper,
+    onSurface = ink,
+    surfaceVariant = shade,
+    onSurfaceVariant = inkSoft,
+    surfaceTint = Color.Transparent,
+    surfaceContainerLowest = card,
+    surfaceContainerLow = paper,
+    surfaceContainer = card,
+    surfaceContainerHigh = card,
+    surfaceContainerHighest = shade,
+    inverseSurface = ink,
+    inverseOnSurface = paper,
+    inversePrimary = accentSoft,
+    outline = lineStrong,
+    outlineVariant = line,
+    error = bad,
+    onError = paper,
+    errorContainer = badSoft,
+    onErrorContainer = bad
 )
 
 @Composable
-fun Call4PaperTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit
-) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = AppTypography,
-        content = content
-    )
+fun Call4PaperTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val palette = if (dark) DarkColors else LightColors
+    CompositionLocalProvider(LocalColors provides palette) {
+        MaterialTheme(colorScheme = palette.scheme(dark), typography = AppTypography, content = content)
+    }
 }

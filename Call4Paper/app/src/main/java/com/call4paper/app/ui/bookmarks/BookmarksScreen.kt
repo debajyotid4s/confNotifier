@@ -1,85 +1,66 @@
 package com.call4paper.app.ui.bookmarks
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.call4paper.app.data.deadlineLabel
-import com.call4paper.app.ui.theme.urgencyForEntity
+import com.call4paper.app.data.conferences.ConferenceFilter
+import com.call4paper.app.data.conferences.SyncState
+import com.call4paper.app.data.conferences.matching
+import com.call4paper.app.data.local.ConferenceEntity
+import com.call4paper.app.ui.components.ConferenceCard
+import com.call4paper.app.ui.components.EmptyPanel
+import com.call4paper.app.ui.components.LocalToday
+import com.call4paper.app.ui.components.Notice
+import com.call4paper.app.ui.components.Page
+import com.call4paper.app.ui.components.PageTitle
+import com.call4paper.app.ui.components.syncNotice
+import com.call4paper.app.ui.theme.colors
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BookmarksScreen(onConference: (Int) -> Unit, vm: BookmarksViewModel = hiltViewModel()) {
-    val s by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.refresh() }
-    PullToRefreshBox(isRefreshing = s.loading, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Text("Bookmarks", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(12.dp))
-            when {
-                s.error != null -> s.error?.let { ErrorCard(it) { vm.refresh() } }
-                !s.loading && s.items.isEmpty() -> EmptyCard()
-                else -> BookmarkList(s.items, onConference)
+fun BookmarksScreen(
+    conferences: List<ConferenceEntity>,
+    bookmarked: Set<Int>,
+    signedIn: Boolean,
+    loading: Boolean,
+    sync: SyncState,
+    onRefresh: () -> Unit,
+    onOpen: (Int) -> Unit,
+    onBookmark: (Int, Boolean) -> Unit,
+    onSignIn: () -> Unit,
+    onFind: () -> Unit
+) {
+    val today = LocalToday.current
+    val shown = remember(conferences, bookmarked, today) {
+        conferences.filter { it.id in bookmarked }.matching(ConferenceFilter(showFinished = true), today)
+    }
+    Page(sync.refreshing, onRefresh) {
+        item { PageTitle("Saved by you", "Bookmarks") }
+        syncNotice(sync, onRefresh)
+        when {
+            !signedIn -> item {
+                EmptyPanel(
+                    "Keep the conferences you care about",
+                    "Sign in to bookmark a conference. The app then reminds you 7, 3 and 1 days before its deadline, and tells you when the deadline moves.",
+                    "Sign in", onSignIn
+                )
             }
-        }
-    }
-}
-
-@Composable
-private fun ErrorCard(message: String, onRetry: () -> Unit) {
-    Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(32.dp))
-            Text("Couldn't load bookmarks", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
-            Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-            Button(onClick = onRetry, shape = RoundedCornerShape(12.dp)) { Text("Retry") }
-        }
-    }
-}
-
-@Composable
-private fun EmptyCard() {
-    Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(24.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Filled.BookmarkBorder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
-            Text("No bookmarks yet", style = MaterialTheme.typography.titleSmall)
-            Text("Tap ♡ on a conference to save it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun BookmarkList(items: List<com.call4paper.app.data.local.ConferenceEntity>, onConference: (Int) -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-        items(items, key = { it.id }) { c ->
-            val urgency = urgencyForEntity(c)
-            val label = deadlineLabel(c.abstractDeadline, c.fullPaperDeadline)
-            val deadline = c.abstractDeadline ?: c.fullPaperDeadline
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth().clickable { onConference(c.id) }
-            ) {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(3.dp).fillMaxHeight().background(urgency))
-                    Column(Modifier.padding(14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                        if (deadline != null && label != null) Text("$label: $deadline", style = MaterialTheme.typography.labelMedium, color = urgency)
-                        Text(listOfNotNull(c.city, c.organizer).joinToString(" · ").ifEmpty { c.website ?: "" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            shown.isEmpty() && loading -> item { Notice("Loading your bookmarks", colors.inkSoft, colors.shade, busy = true) }
+            shown.isEmpty() -> item {
+                EmptyPanel("No bookmarks yet", "Tap the ribbon on a conference to save it here.", "Find a conference", onFind)
+            }
+            else -> {
+                items(shown, key = { it.id }) { c -> ConferenceCard(c, true, { onOpen(c.id) }, { onBookmark(c.id, it) }) }
+                item {
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(
+                            "You are reminded 7, 3 and 1 days before each deadline.",
+                            style = MaterialTheme.typography.bodySmall, color = colors.inkFaint
+                        )
                     }
                 }
             }

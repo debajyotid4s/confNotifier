@@ -1,0 +1,60 @@
+name: App CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Call4Paper/**"
+      - ".github/workflows/app-ci.yml"
+  pull_request:
+    paths:
+      - "Call4Paper/**"
+      - ".github/workflows/app-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Tests and compiles the Android app. The APK for a release is built and signed on the
+# owner's computer: the signing key is not on GitHub.
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Call4Paper
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      # The build needs a google-services.json. The real one is not in git, and nothing
+      # here talks to Firebase.
+      - name: Stand-in for the Firebase settings
+        run: |
+          cat > app/google-services.json <<'JSON'
+          {
+            "project_info": {"project_number": "1", "project_id": "ci", "storage_bucket": "ci.invalid"},
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:1:android:1",
+                "android_client_info": {"package_name": "com.call4paper.app"}
+              },
+              "oauth_client": [],
+              "api_key": [{"current_key": "ci"}],
+              "services": {"appinvite_service": {"other_platform_oauth_client": []}}
+            }],
+            "configuration_version": "1"
+          }
+          JSON
+
+      - name: Unit tests, lint and a debug build
+        run: bash ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --console=plain

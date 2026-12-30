@@ -1,411 +1,187 @@
 package com.call4paper.app.feature.auth
 
-import android.util.Log
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
+import com.call4paper.app.R
+import com.call4paper.app.ui.components.MainButton
+import com.call4paper.app.ui.components.Notice
+import com.call4paper.app.ui.components.PageList
+import com.call4paper.app.ui.components.PageTitle
+import com.call4paper.app.ui.components.Panel
+import com.call4paper.app.ui.components.RoundButton
+import com.call4paper.app.ui.components.SecondButton
+import com.call4paper.app.ui.components.TextAction
+import com.call4paper.app.ui.theme.colors
 
-private const val TAG = "AuthScreens"
-
+/** Slides up when a guest taps a bookmark. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LoginScreen(
-    onNavigateToSignUp: () -> Unit,
-    onLoggedIn: () -> Unit,
-    vm: AuthViewModel = hiltViewModel()
-) {
-    val state by vm.uiState.collectAsStateWithLifecycle()
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        vm.consumePendingLoginEmail()?.let { e ->
-            vm.onEmailChange(e)
-        }
-    }
-    LaunchedEffect(state.isLoggedIn) { if (state.isLoggedIn) { Log.d(TAG, "LoginScreen: already logged in"); onLoggedIn() } }
-    if (state.verificationPending) {
-        VerificationPendingScreen(
-            email = state.verificationEmail ?: state.email,
-            state = state,
-            onVerified = { vm.checkVerificationAndProceed(onLoggedIn) },
-            onResend = { vm.resendVerification() },
-            onDismiss = { vm.dismissVerification() }
-        )
-    } else {
-        AuthForm(
-            title = "Welcome back",
-            subtitle = "Sign in to track deadlines",
-            state = state,
-            isSignUp = false,
-            onEmailChange = vm::onEmailChange,
-            onPasswordChange = vm::onPasswordChange,
-            onConfirmChange = vm::onConfirmPasswordChange,
-            onSubmit = { vm.signIn(onLoggedIn) },
-            onGoogle = {
-                scope.launch {
-                    Log.d(TAG, "LoginScreen: Google tapped")
-                    val token = getGoogleIdToken(ctx)
-                    if (token != null) vm.signInWithGoogle(token, onLoggedIn) else Log.w(TAG, "Google token null")
-                }
-            },
-            onSwitch = onNavigateToSignUp,
-            switchText = "Don't have an account? Sign up",
-            onForgotPassword = { vm.sendPasswordReset() }
-        )
-    }
-}
-
-@Composable
-fun SignUpScreen(
-    onNavigateToLogin: () -> Unit,
-    onSignedUp: () -> Unit,
-    vm: AuthViewModel = hiltViewModel()
-) {
-    val state by vm.uiState.collectAsStateWithLifecycle()
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(state.suggestLogin) {
-        if (state.suggestLogin) {
-            vm.clearSuggestLogin()
-            onNavigateToLogin()
-        }
-    }
-    if (state.verificationPending) {
-        VerificationPendingScreen(
-            email = state.verificationEmail ?: state.email,
-            state = state,
-            onVerified = { vm.checkVerificationAndProceed(onSignedUp) },
-            onResend = { vm.resendVerification() },
-            onDismiss = { vm.dismissVerification() }
-        )
-    } else {
-        AuthForm(
-            title = "Create account",
-            subtitle = "Join to never miss a submission",
-            state = state,
-            isSignUp = true,
-            onEmailChange = vm::onEmailChange,
-            onPasswordChange = vm::onPasswordChange,
-            onConfirmChange = vm::onConfirmPasswordChange,
-            onSubmit = { vm.signUp(onSignedUp) },
-            onGoogle = {
-                scope.launch {
-                    Log.d(TAG, "SignUpScreen: Google tapped")
-                    val token = getGoogleIdToken(ctx)
-                    if (token != null) vm.signInWithGoogle(token, onSignedUp) else Log.w(TAG, "Google token null")
-                }
-            },
-            onSwitch = onNavigateToLogin,
-            switchText = "Already have an account? Sign in"
-        )
-    }
-}
-
-@Composable
-private fun VerificationPendingScreen(
-    email: String,
-    state: AuthUiState,
-    onVerified: () -> Unit,
-    onResend: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val progress by animateFloatAsState(targetValue = if (state.resendCooldown > 0) state.resendCooldown / 120f else 0f, label = "cooldown")
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 32.dp)
-            .windowInsetsPadding(WindowInsets.statusBars),
-        horizontalAlignment = Alignment.CenterHorizontally
+fun SignInSheet(onEmail: () -> Unit, onTerms: () -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.paper, contentColor = colors.ink
     ) {
-        Spacer(Modifier.height(32.dp))
-        Text("Check your email", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(8.dp))
-        Text("We sent a verification link to", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-            Text(email, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp))
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 20.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Sign in to bookmark", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+            Text(
+                "The conference is saved as soon as you are signed in, and you are reminded before its deadline.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft
+            )
+            SignInChoices(onEmail, onTerms)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { TextAction("Not now", colors.inkSoft, onDismiss) }
         }
-        Spacer(Modifier.height(24.dp))
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Tap the link in the email to verify. This is a link (not a 6-digit OTP) — Firebase's built-in flow works this way.", style = MaterialTheme.typography.bodySmall)
-                Text("Tip: if it landed in Spam, mark it as Not spam.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The ways to sign in. */
+@Composable
+fun ColumnScope.SignInChoices(onEmail: () -> Unit, onTerms: () -> Unit, vm: AuthViewModel = hiltViewModel()) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val activity = LocalContext.current
+    Messages(state)
+    MainButton("Continue with Google", { vm.signInWithGoogle(activity) }, Modifier.fillMaxWidth(), busy = state.busy)
+    SecondButton("Continue with email", onEmail, Modifier.fillMaxWidth(), enabled = !state.busy)
+    Text(
+        buildAnnotatedString {
+            append("By signing in you agree to our ")
+            withStyle(SpanStyle(color = colors.accent)) { append("terms and privacy policy") }
+        },
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTerms).padding(vertical = 14.dp),
+        style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, textAlign = TextAlign.Center
+    )
+}
+
+@Composable
+private fun Messages(state: AuthUiState) {
+    state.error?.let { Notice(it, colors.bad, colors.badSoft) }
+    state.info?.takeIf { it.isNotEmpty() }?.let { Notice(it, colors.inkSoft, colors.shade) }
+}
+
+/** Sign in, sign up, and the wait for the verification email. */
+@Composable
+fun EmailScreen(onBack: () -> Unit, vm: AuthViewModel = hiltViewModel()) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    // Back from the mail app: the link may have been opened there.
+    LifecycleResumeEffect(state.verifying) {
+        vm.checkVerified(quiet = true)
+        onPauseOrDispose {}
+    }
+    PageList {
+        item { RoundButton(R.drawable.ic_back, "Back", onBack) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                state.verifying?.let { Verify(it, state, vm) } ?: Form(state, vm)
             }
         }
-        Spacer(Modifier.height(16.dp))
-        AnimatedVisibility(visible = state.errorMessage != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            state.errorMessage?.let {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-        AnimatedVisibility(visible = state.infoMessage != null) {
-            state.infoMessage?.let {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(it, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-        if (state.errorMessage != null || state.infoMessage != null) Spacer(Modifier.height(12.dp))
-        // Primary continue with animated loading
-        Button(
-            onClick = onVerified,
-            enabled = !state.isLoading,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().height(54.dp)
-        ) {
-            AnimatedContent(targetState = state.isLoading, label = "verifyLoading") { loading ->
-                if (loading) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.onPrimary)
-                else Text("I've verified — continue")
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        // Resend with 120s cooldown
-        val resendEnabled = !state.isLoading && state.resendCooldown == 0
-        OutlinedButton(
-            onClick = onResend,
-            enabled = resendEnabled,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().height(54.dp)
-        ) {
-            if (state.resendCooldown > 0) Text("Resend in ${state.resendCooldown}s")
-            else Text("Resend email")
-        }
-        if (state.resendCooldown > 0) {
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(4.dp), strokeCap = ProgressIndicatorDefaults.LinearStrokeCap)
-            Spacer(Modifier.height(4.dp))
-            Text("To prevent spam, please wait before resending", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.height(12.dp))
-        TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Back") }
     }
 }
 
 @Composable
-private fun AuthForm(
-    title: String,
-    subtitle: String,
-    state: AuthUiState,
-    isSignUp: Boolean,
-    onEmailChange: (String) -> Unit,
-    onPasswordChange: (String) -> Unit,
-    onConfirmChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onGoogle: () -> Unit,
-    onSwitch: () -> Unit,
-    switchText: String,
-    onForgotPassword: (() -> Unit)? = null
-) {
-    var passVisible by remember { mutableStateOf(false) }
-    var confirmVisible by remember { mutableStateOf(false) }
-    var emailFocused by remember { mutableStateOf(false) }
-    var passFocused by remember { mutableStateOf(false) }
+private fun ColumnScope.Verify(address: String, state: AuthUiState, vm: AuthViewModel) {
+    PageTitle("One more step", "Confirm your email")
+    Panel {
+        Text("We sent a link to", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
+        Text(address, style = MaterialTheme.typography.titleSmall)
+        Text("Open it on any device, then come back here. It can land in your spam folder.", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
+    }
+    Messages(state)
+    MainButton("I opened the link", { vm.checkVerified() }, Modifier.fillMaxWidth(), busy = state.busy)
+    SecondButton(
+        if (state.wait > 0) "Send again in ${state.wait} s" else "Send the email again", vm::resendVerification,
+        Modifier.fillMaxWidth(), enabled = !state.busy && state.wait == 0
+    )
+    TextAction("Use another address") { vm.useOtherAddress() }
+}
+
+@Composable
+private fun ColumnScope.Form(state: AuthUiState, vm: AuthViewModel) {
     val focus = LocalFocusManager.current
-    val emailScale by animateFloatAsState(if (emailFocused) 1.02f else 1f, label = "emailFocus")
-    val passScale by animateFloatAsState(if (passFocused) 1.02f else 1f, label = "passFocus")
+    val next = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }, onDone = { focus.clearFocus(); vm.submit() })
+    if (state.newAccount) PageTitle("New here", "Create an account") else PageTitle("Welcome back", "Sign in")
+    Field("Email", state.email, vm::onEmail, KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next), next)
+    PasswordField(
+        if (state.newAccount) "Password, at least $MIN_PASSWORD characters" else "Password", state.password, vm::onPassword,
+        if (state.newAccount) ImeAction.Next else ImeAction.Done, next
+    )
+    if (state.newAccount) PasswordField("Password again", state.repeated, vm::onRepeated, ImeAction.Done, next)
+    Messages(state)
+    MainButton(if (state.newAccount) "Create the account" else "Sign in", { focus.clearFocus(); vm.submit() }, Modifier.fillMaxWidth(), busy = state.busy)
+    if (state.newAccount) TextAction("I have an account") { vm.switchTo(newAccount = false) }
+    else {
+        TextAction("Create an account") { vm.switchTo(newAccount = true) }
+        TextAction(if (state.wait > 0) "New link in ${state.wait} s" else "I forgot my password", onClick = vm::sendPasswordReset)
+    }
+}
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 32.dp)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .windowInsetsPadding(WindowInsets.displayCutout),
-        horizontalAlignment = Alignment.CenterHorizontally
+@Composable
+private fun Field(
+    label: String, value: String, onValue: (String) -> Unit, options: KeyboardOptions, actions: KeyboardActions,
+    transformation: VisualTransformation = VisualTransformation.None, trailing: (@Composable () -> Unit)? = null
+) {
+    OutlinedTextField(
+        value, onValue, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(12.dp),
+        visualTransformation = transformation, trailingIcon = trailing, keyboardOptions = options, keyboardActions = actions,
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = colors.card, focusedContainerColor = colors.card,
+            unfocusedBorderColor = colors.lineStrong, unfocusedLabelColor = colors.inkFaint
+        )
+    )
+}
+
+@Composable
+fun PasswordField(label: String, value: String, onValue: (String) -> Unit, action: ImeAction, actions: KeyboardActions) {
+    var visible by remember { mutableStateOf(false) }
+    Field(
+        label, value, onValue, KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = action), actions,
+        if (visible) VisualTransformation.None else PasswordVisualTransformation()
     ) {
-        Spacer(Modifier.height(12.dp))
-        // Header with subtle scale animation
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.graphicsLayer { alpha = 1f }) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(8.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        IconButton({ visible = !visible }) {
+            Icon(painterResource(if (visible) R.drawable.ic_hide else R.drawable.ic_show), if (visible) "Hide the password" else "Show the password")
         }
-        Spacer(Modifier.height(28.dp))
-
-        // Top linear loading bar when isLoading
-        AnimatedVisibility(visible = state.isLoading, enter = fadeIn(), exit = fadeOut()) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))
-        }
-        if (state.isLoading) Spacer(Modifier.height(12.dp))
-
-        val fieldShape = RoundedCornerShape(16.dp)
-        val fieldColors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-            focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
-            unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        OutlinedTextField(
-            value = state.email,
-            onValueChange = onEmailChange,
-            label = { Text("Email") },
-            leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
-            singleLine = true,
-            shape = fieldShape,
-            colors = fieldColors,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
-            modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = emailScale; scaleY = emailScale }.onFocusChanged { emailFocused = it.isFocused }
-        )
-        Spacer(Modifier.height(14.dp))
-
-        OutlinedTextField(
-            value = state.password,
-            onValueChange = onPasswordChange,
-            label = { Text("Password") },
-            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-            singleLine = true,
-            shape = fieldShape,
-            colors = fieldColors,
-            visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { passVisible = !passVisible }) {
-                    Icon(if (passVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = null)
-                }
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = if (isSignUp) ImeAction.Next else ImeAction.Done),
-            keyboardActions = KeyboardActions(
-                onNext = { if (isSignUp) focus.moveFocus(FocusDirection.Down) else onSubmit() },
-                onDone = { if (!isSignUp) onSubmit() }
-            ),
-            modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = passScale; scaleY = passScale }.onFocusChanged { passFocused = it.isFocused }
-        )
-        Spacer(Modifier.height(14.dp))
-
-        if (!isSignUp) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(
-                    onClick = { onForgotPassword?.invoke() },
-                    enabled = !state.isLoading && state.resendCooldown == 0,
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Text(
-                        if (state.resendCooldown > 0) "Resend in ${state.resendCooldown}s" else "Forgot password?",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (state.resendCooldown > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-
-        AnimatedVisibility(visible = isSignUp, enter = expandVertically(animationSpec = tween(250)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            Column {
-                OutlinedTextField(
-                    value = state.confirmPassword,
-                    onValueChange = onConfirmChange,
-                    label = { Text("Confirm password") },
-                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                    singleLine = true,
-                    shape = fieldShape,
-                    colors = fieldColors,
-                    visualTransformation = if (confirmVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { confirmVisible = !confirmVisible }) {
-                            Icon(if (confirmVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = null)
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-
-        AnimatedVisibility(visible = state.errorMessage != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            state.errorMessage?.let {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-        AnimatedVisibility(visible = state.infoMessage != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            state.infoMessage?.let {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(it, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-        if (state.errorMessage != null || state.infoMessage != null) Spacer(Modifier.height(12.dp))
-
-        Button(
-            onClick = { Log.d(TAG, "AuthForm: submit isSignUp=$isSignUp"); onSubmit() },
-            enabled = !state.isLoading,
-            shape = RoundedCornerShape(16.dp),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 6.dp),
-            modifier = Modifier.fillMaxWidth().height(54.dp)
-        ) {
-            AnimatedContent(targetState = state.isLoading, label = "submitLoading") { loading ->
-                if (loading) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.onPrimary)
-                else Text(if (isSignUp) "Create account" else "Sign in")
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = onGoogle,
-            enabled = !state.isLoading,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().height(54.dp)
-        ) {
-            AnimatedContent(targetState = state.isLoading, label = "googleLoading") { loading ->
-                if (loading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text("Continue with Google")
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-
-        TextButton(onClick = onSwitch, modifier = Modifier.fillMaxWidth(), enabled = !state.isLoading) {
-            Text(switchText, modifier = Modifier.alpha(if (state.isLoading) 0.5f else 1f))
-        }
-        Spacer(Modifier.height(16.dp))
-        Text("By continuing you agree to our Terms", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

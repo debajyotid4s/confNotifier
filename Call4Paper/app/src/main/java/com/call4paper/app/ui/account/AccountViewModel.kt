@@ -1,105 +1,111 @@
 package com.call4paper.app.ui.account
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.call4paper.app.data.local.TokenManager
-import com.call4paper.app.data.remote.ApiService
+import com.call4paper.app.data.auth.AuthRepository
+import com.call4paper.app.data.auth.Profile
+import com.call4paper.app.data.auth.SessionManager
+import com.call4paper.app.data.local.Settings
+import com.call4paper.app.data.messaging.Notifier
+import com.call4paper.app.data.messaging.PushRegistrar
+import com.call4paper.app.di.AppScope
+import com.call4paper.app.feature.auth.explain
+import com.call4paper.app.feature.auth.getGoogleIdToken
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
+import java.io.IOException
 import javax.inject.Inject
 
+private const val TAG = "AccountViewModel"
+
 data class AccountUiState(
-    val username: String = "",
-    val email: String = "",
-    val createdAt: String? = null,
-    val notificationsEnabled: Boolean = true,
-    val isRefreshing: Boolean = false,
-    val error: String? = null,
-    val showDeleteConfirm: Boolean = false,
-    val deleteConfirmText: String = ""
+    val profile: Profile? = null,
+    /** On in the app and allowed by Android. */
+    val notifications: Boolean = false,
+    val signingOut: Boolean = false,
+    /** The dialog before the account is deleted. */
+    val confirming: Boolean = false,
+    val deleting: Boolean = false,
+    val error: String? = null
 )
 
 @HiltViewModel
 class AccountViewModel @Inject constructor(
-    private val api: ApiService,
-    private val tokens: TokenManager,
-    @ApplicationContext private val appContext: Context
+    private val auth: AuthRepository,
+    private val session: SessionManager,
+    private val push: PushRegistrar,
+    private val settings: Settings,
+    private val notifier: Notifier,
+    @AppScope private val scope: CoroutineScope
 ) : ViewModel() {
-    private val prefs by lazy {
-        appContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    }
-    private val _state = MutableStateFlow(AccountUiState())
+    private val _state = MutableStateFlow(AccountUiState().current())
     val state: StateFlow<AccountUiState> = _state.asStateFlow()
 
-    init {
+    /** Each time the screen comes to the front: the permission may have changed in Android's settings. */
+    fun refresh() = _state.update { it.current() }
+
+    private fun AccountUiState.current() =
+        copy(profile = auth.profile, notifications = settings.notificationsOn && notifier.allowed)
+
+    fun setNotifications(on: Boolean) {
+        settings.notificationsOn = on
+        refresh()
+        scope.launch { push.setEnabled(on) }
+    }
+
+    fun signOut() {
+        if (_state.value.signingOut) return
+        _state.update { it.copy(signingOut = true) }
         viewModelScope.launch {
-            val enabled = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                prefs.getBoolean("notifications_enabled", true)
-            }
-            _state.value = _state.value.copy(notificationsEnabled = enabled)
+            session.close()
+            _state.update { AccountUiState() }
         }
     }
 
-    fun load() {
-        viewModelScope.launch {
-            _state.update { it.copy(isRefreshing = true) }
-            try {
-                val u = api.getMe()
-                _state.update { it.copy(username = u.username, email = u.email, createdAt = u.created_at, error = null, isRefreshing = false) }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                _state.update { it.copy(error = "Failed to load profile — ${e.message?.take(80) ?: "check connection"}", isRefreshing = false) }
-            }
-        }
+    fun askToDelete() = _state.update { it.copy(confirming = true, error = null) }
+
+    fun cancelDelete() {
+        if (!_state.value.deleting) _state.update { it.copy(confirming = false, error = null) }
     }
 
-    fun refresh() { load() }
-
-    fun toggleNotifications(enabled: Boolean) {
-        _state.update { it.copy(notificationsEnabled = enabled) }
-        prefs.edit().putBoolean("notifications_enabled", enabled).apply()
-        val fcm = com.google.firebase.messaging.FirebaseMessaging.getInstance()
-        if (enabled) fcm.subscribeToTopic("all_users") else fcm.unsubscribeFromTopic("all_users")
-    }
-
-    fun logout(onDone: () -> Unit) {
+    /** Deletes at once, after the owner has proved who they are with [password], or with Google when it is null. */
+    fun delete(activity: Context, password: String?) {
+        if (_state.value.deleting) return
+        _state.update { it.copy(deleting = true, error = null) }
         viewModelScope.launch {
-            try { api.logout() } catch (e: Exception) { android.util.Log.w("AccountVM", "logout API failed", e) }
-            try { com.google.firebase.messaging.FirebaseMessaging.getInstance().unsubscribeFromTopic("all_users") } catch (e: Exception) { android.util.Log.w("AccountVM", "FCM unsubscribe failed", e) }
-            tokens.clear()
-            _state.update { it.copy(error = null) }
-            onDone()
-        }
-    }
-
-    fun requestDelete() { _state.update { it.copy(showDeleteConfirm = true, deleteConfirmText = "") } }
-    fun cancelDelete() { _state.update { it.copy(showDeleteConfirm = false, deleteConfirmText = "") } }
-    fun onConfirmTextChanged(text: String) { _state.update { it.copy(deleteConfirmText = text) } }
-
-    fun confirmDelete(onDone: () -> Unit) {
-        viewModelScope.launch {
-            try {
-                api.deleteMe()
-                tokens.clear()
-                _state.update { it.copy(showDeleteConfirm = false, error = null) }
-                onDone()
-            } catch (e: CancellationException) { throw e }
-            catch (e: retrofit2.HttpException) {
-                val msg = try {
-                    val body = e.response()?.errorBody()?.string()
-                    org.json.JSONObject(body ?: "{}").optString("detail", "Delete failed")
-                } catch (_: Exception) { "Delete failed" }
-                _state.update { it.copy(error = msg) }
+            val error = try {
+                if (confirm(activity, password)) {
+                    session.deleteAccount()
+                    _state.update { AccountUiState() }
+                }
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                Log.w(TAG, "delete refused", e)
+                "The server could not delete the account. Try again later."
+            } catch (e: IOException) {
+                "No connection. Nothing was deleted."
             } catch (e: Exception) {
-                _state.update { it.copy(error = "Delete failed — check your connection and try again") }
+                Log.w(TAG, "delete failed", e)
+                explain(e)
             }
+            _state.update { it.copy(deleting = false, error = error) }
         }
+    }
+
+    private suspend fun confirm(activity: Context, password: String?): Boolean {
+        if (password != null) auth.confirmPassword(password)
+        else auth.confirmGoogle(getGoogleIdToken(activity) ?: return false)
+        return true
     }
 }
