@@ -97,6 +97,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	job("notify-bookmarks", s.handleNotifyBookmarks)
 	job("notify-digest", s.handleNotifyDigest)
 	job("notify-daily", s.handleNotifyDaily)
+	job("notify-update", s.handleNotifyUpdate)
 }
 
 // jsonErrors answers an unknown path (404) or a wrong method (405) with the same

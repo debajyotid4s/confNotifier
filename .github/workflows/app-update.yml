@@ -1,0 +1,33 @@
+name: App update
+
+# Tells every phone with the app that a new version is out, and leads to the download on
+# GitHub. It starts by itself when a release is published (not for a draft or a
+# pre-release). The server sends it once per version, so running it again is safe.
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the published release, such as 1.3.1
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: app-update
+  cancel-in-progress: false
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+      VERSION: ${{ github.event.release.tag_name || inputs.version }}
+    steps:
+      - name: Queue the push
+        run: |
+          curl -sS --fail-with-body --max-time 90 --retry 5 --retry-delay 15 --retry-all-errors \
+            -X POST -H "X-Notify-Secret: $NOTIFY_SECRET" -H "Content-Type: application/json" \
+            -d "{\"version\": \"${VERSION#v}\"}" https://confnotifier.onrender.com/internal/notify-update

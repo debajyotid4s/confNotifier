@@ -19,8 +19,11 @@ curl -s 'https://confnotifier.onrender.com/conferences?limit=100' \
 ./gradlew assembleRelease
 ```
 
-The GitHub release needs a tag such as `v1.3.1`: the app reads it to say that a new
-version is out.
+Then publish a GitHub release with the APK and a tag such as `v1.3.1`. The app reads the
+tag once a day to say that a new version is out. Publishing also starts the *App update*
+workflow, which sends every phone one notification about it. A tap opens the download on
+GitHub. Versions before 1.3.1 cannot open a web page from a notification, so there it opens
+a page of the app whose "Official Website" button does.
 
 ## Test
 

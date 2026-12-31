@@ -584,6 +584,46 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /internal/notify-update:
+    servers:
+      - url: https://confnotifier.onrender.com
+    post:
+      tags: [internal]
+      summary: Tell every installed app that a new version is out (once per version).
+      security: [{ internalsecret: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: string, example: 1.3.1 }
+      responses:
+        '200':
+          description: Broadcast queued, or "sent" is false when this version was announced before.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, sent]
+                properties:
+                  ok: { type: boolean }
+                  sent: { type: boolean }
+                  topic: { type: string }
+                  title: { type: string }
+                  body: { type: string }
+                  message: { type: string }
+        '400':
+          description: The version is missing or not of the form 1.2.3.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DetailError' }
+        '401': { $ref: '#/components/responses/BadSecret' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /internal/notify-daily:
     servers:
       - url: https://confnotifier.onrender.com

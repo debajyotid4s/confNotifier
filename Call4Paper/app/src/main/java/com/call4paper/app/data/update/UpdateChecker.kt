@@ -36,6 +36,12 @@ fun isNewer(version: String, than: String): Boolean {
     return false
 }
 
+/** The release that a push of the type "update" tells about. Null if this phone has it already. */
+fun announcedRelease(push: Map<String, String>, installed: String): Release? {
+    val version = push["version"]?.takeIf { isNewer(it, installed) } ?: return null
+    return push["link"]?.takeIf { it.startsWith("https://") }?.let { Release(version, it) }
+}
+
 /** An APK from GitHub never updates itself, so the app looks once a day for a newer release. */
 @Singleton
 class UpdateChecker @Inject constructor(

@@ -1,7 +1,9 @@
 package com.call4paper.app.data.messaging
 
+import com.call4paper.app.BuildConfig
 import com.call4paper.app.data.auth.SessionManager
 import com.call4paper.app.data.local.Settings
+import com.call4paper.app.data.update.announcedRelease
 import com.call4paper.app.di.AppScope
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -26,9 +28,16 @@ class Call4PaperMessagingService : FirebaseMessagingService() {
         scope.launch { session.syncPush() }
     }
 
-    /** Called while the app is open; otherwise Android shows the push itself. */
+    /**
+     * Called for the daily push while the app is open, otherwise Android shows it itself; and
+     * always for the news of a new version.
+     */
     override fun onMessageReceived(msg: RemoteMessage) {
         if (!settings.notificationsOn) return // turned off, but not yet known to the sender
+        if (msg.data["type"] == "update") {
+            announcedRelease(msg.data, BuildConfig.VERSION_NAME)?.let(notifier::showUpdate)
+            return
+        }
         val body = msg.notification?.body ?: return
         notifier.showDaily(msg.notification?.title ?: "Call4Paper", body, pushLink(msg.data["conference_id"], msg.data["screen"]))
     }

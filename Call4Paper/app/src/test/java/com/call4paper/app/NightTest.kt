@@ -5,6 +5,8 @@ import com.call4paper.app.data.local.ConferenceEntity
 import com.call4paper.app.data.reminders.NIGHT
 import com.call4paper.app.data.reminders.nextNight
 import com.call4paper.app.data.reminders.nightOf
+import com.call4paper.app.data.update.Release
+import com.call4paper.app.data.update.announcedRelease
 import com.call4paper.app.data.update.isNewer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,5 +90,15 @@ class SmallRulesTest {
         assertFalse(isNewer("1.3.1", "1.3.1"))
         assertFalse(isNewer("0.2.0", "1.3.1"))
         assertFalse(isNewer("nonsense", "1.3.1"))
+    }
+
+    @Test fun `a push about a release counts only for an older app, and only with a safe link`() {
+        val push = mapOf("type" to "update", "version" to "1.4.0", "link" to "https://github.com/x")
+        assertEquals(Release("1.4.0", "https://github.com/x"), announcedRelease(push, "1.3.1"))
+        assertEquals(null, announcedRelease(push, "1.4.0"))
+        assertEquals(null, announcedRelease(push, "1.5.0"))
+        assertEquals(null, announcedRelease(push + ("link" to "intent://x"), "1.3.1"))
+        assertEquals(null, announcedRelease(push - "link", "1.3.1"))
+        assertEquals(null, announcedRelease(push - "version", "1.3.1"))
     }
 }

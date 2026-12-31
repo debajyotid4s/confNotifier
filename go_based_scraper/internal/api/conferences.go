@@ -67,6 +67,10 @@ func (s *Server) handleConference(w http.ResponseWriter, r *http.Request) {
 		writeError(w, apiErr.status, apiErr.detail)
 		return
 	}
+	if id == updatePage {
+		writeJSON(w, http.StatusOK, updatePageJSON())
+		return
+	}
 	row, err := s.queryConference(r.Context(), id)
 	if err != nil {
 		writeDBError(w, "conference", err)

@@ -14,14 +14,15 @@ import androidx.core.content.ContextCompat
 import com.call4paper.app.MainActivity
 import com.call4paper.app.R
 import com.call4paper.app.data.reminders.Night
+import com.call4paper.app.data.update.Release
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Shows the app's two notifications: every day the next deadlines, which the backend
- * sends to everybody, and every night the user's own bookmarks. Each takes the place of
- * the one before.
+ * sends to everybody, and every night the user's own bookmarks. A third one comes only when
+ * there is a new version of the app. Each takes the place of the one before.
  */
 @Singleton
 class Notifier @Inject constructor(@ApplicationContext private val ctx: Context) {
@@ -36,15 +37,25 @@ class Notifier @Inject constructor(@ApplicationContext private val ctx: Context)
     fun showNight(night: Night) =
         show(BOOKMARKS, night.title, night.body, Uri.parse(night.conferenceId?.let { CONFERENCE_LINK + it } ?: BOOKMARKS_LINK))
 
-    /** The channel is the tag too: the backend does the same. */
-    private fun show(channel: String, title: String, body: String, link: Uri) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-        val intent = Intent(ctx, MainActivity::class.java).apply {
+    /** A tap goes to the download, not to the app. */
+    fun showUpdate(release: Release) = show(
+        UPDATES, "Call4Paper ${release.version} is out", "Tap to download it from GitHub.",
+        Intent(Intent.ACTION_VIEW, Uri.parse(release.page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+
+    private fun show(channel: String, title: String, body: String, link: Uri) = show(
+        channel, title, body,
+        Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             data = link
         }
+    )
+
+    /** The channel is the tag too: the backend does the same. */
+    private fun show(channel: String, title: String, body: String, intent: Intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
         val open = PendingIntent.getActivity(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         manager.notify(
             channel, 0,
@@ -63,6 +74,7 @@ class Notifier @Inject constructor(@ApplicationContext private val ctx: Context)
     companion object {
         private const val DAILY = "daily"
         private const val BOOKMARKS = "bookmarks"
+        private const val UPDATES = "updates"
 
         /**
          * The backend names a channel in each push, and Android shows a push itself while
@@ -72,7 +84,8 @@ class Notifier @Inject constructor(@ApplicationContext private val ctx: Context)
             createNotificationChannelsCompat(
                 listOf(
                     channel(DAILY, "The next deadlines, every day", NotificationManagerCompat.IMPORTANCE_DEFAULT),
-                    channel(BOOKMARKS, "Your bookmarks, every night", NotificationManagerCompat.IMPORTANCE_HIGH)
+                    channel(BOOKMARKS, "Your bookmarks, every night", NotificationManagerCompat.IMPORTANCE_HIGH),
+                    channel(UPDATES, "New versions of the app", NotificationManagerCompat.IMPORTANCE_DEFAULT)
                 )
             )
             // Those of older versions.

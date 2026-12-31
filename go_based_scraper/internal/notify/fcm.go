@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"firebase.google.com/go/v4/messaging"
@@ -72,6 +73,9 @@ func (f *fcmPusher) Send(ctx context.Context, p Push) error {
 // creates for that kind of push; an alert about a deadline wakes the phone. The tag
 // makes today's digest take the place of yesterday's.
 func message(p Push) *messaging.Message {
+	if p.Data["type"] == "update" {
+		return updateMessage(p)
+	}
 	ttl := pushTTL
 	android := messaging.AndroidNotification{ChannelID: "daily", Tag: "daily"}
 	priority := "normal"
@@ -88,5 +92,25 @@ func message(p Push) *messaging.Message {
 			Priority: priority, TTL: &ttl,
 			Notification: &android,
 		},
+	}
+}
+
+// updateTTL is how long FCM keeps the news of a version for a phone that is offline:
+// the four weeks it allows at most.
+const updateTTL = 28 * 24 * time.Hour
+
+// updateMessage is the push about a new version of the app. It has data only, so that
+// the app itself shows it: only the app knows its version, and only it can make a tap
+// open a web page. A phone that was offline gets the last one.
+func updateMessage(p Push) *messaging.Message {
+	ttl := updateTTL
+	data := map[string]string{"title": p.Title, "body": p.Body}
+	maps.Copy(data, p.Data)
+	return &messaging.Message{
+		//lint:ignore SA1019 the app registers FCM tokens, not installation IDs
+		Token:   p.Token,
+		Topic:   p.Topic,
+		Data:    data,
+		Android: &messaging.AndroidConfig{Priority: "high", TTL: &ttl, CollapseKey: "update"},
 	}
 }

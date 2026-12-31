@@ -4,6 +4,7 @@
 //	POST /internal/notify-bookmarks    per-user alerts for bookmarked deadlines
 //	POST /internal/notify-digest       the daily push to every app
 //	POST /internal/notify-daily        digest and bookmark alerts in one call
+//	POST /internal/notify-update       a new version of the app, to every app
 //
 // They only queue pushes in the outbox; the push worker delivers them. Each runs
 // once per window (store.RunOnce), so a cron misfire, two calls at the same time or

@@ -74,6 +74,26 @@ func TestFCMRequest(t *testing.T) {
 	}
 }
 
+// TestFCMUpdate: the news of a version has no notification part, so that the app shows it
+// itself, and waits four weeks for a phone that is offline.
+func TestFCMUpdate(t *testing.T) {
+	p, got := fcmStub(t, 200, `{"name":"projects/call4paper/messages/1"}`)
+	err := p.Send(context.Background(), Push{Topic: "all_users", Title: "T", Body: "B",
+		Data: map[string]string{"type": "update", "version": "1.3.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, _ := json.Marshal((*got)["message"])
+	for _, want := range []string{`"topic":"all_users"`, `"title":"T"`, `"body":"B"`, `"version":"1.3.1"`, `"priority":"high"`, `"ttl":"2419200s"`, `"collapse_key":"update"`} {
+		if !strings.Contains(string(sent), want) {
+			t.Errorf("want %s in %s", want, sent)
+		}
+	}
+	if strings.Contains(string(sent), `"notification"`) {
+		t.Errorf("Android would show it, not the app: %s", sent)
+	}
+}
+
 // TestFCMErrors: only a token Google calls unregistered is dead. The device is kept
 // when the fault is in the message, the project or Google.
 func TestFCMErrors(t *testing.T) {
