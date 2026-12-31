@@ -1,7 +1,7 @@
 package com.call4paper.app.data.messaging
 
 import com.call4paper.app.data.auth.SessionManager
-import com.call4paper.app.data.auth.SessionState
+import com.call4paper.app.data.local.Settings
 import com.call4paper.app.di.AppScope
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -15,23 +15,21 @@ class Call4PaperMessagingService : FirebaseMessagingService() {
     @Inject lateinit var session: SessionManager
     @Inject lateinit var push: PushRegistrar
     @Inject lateinit var notifier: Notifier
+    @Inject lateinit var settings: Settings
 
     // Not tied to the service, which Android may destroy before the request is done.
     @Inject @AppScope lateinit var scope: CoroutineScope
 
-    /** Firebase replaced this phone's token. A guest has none registered; signing in does it. */
+    /** Firebase replaced this phone's token. */
     override fun onNewToken(token: String) {
-        if (session.state.value == SessionState.SIGNED_IN) scope.launch { push.register() }
+        push.startOver()
+        scope.launch { session.syncPush() }
     }
 
     /** Called while the app is open; otherwise Android shows the push itself. */
     override fun onMessageReceived(msg: RemoteMessage) {
-        val body = msg.notification?.body ?: msg.data["body"] ?: return
-        notifier.show(
-            conferenceId = msg.data["conference_id"]?.toIntOrNull(),
-            title = msg.notification?.title ?: msg.data["title"] ?: "Call4Paper",
-            body = body,
-            channel = Notifier.channelFor(msg.data["type"])
-        )
+        if (!settings.notificationsOn) return // turned off, but not yet known to the sender
+        val body = msg.notification?.body ?: return
+        notifier.showDaily(msg.notification?.title ?: "Call4Paper", body, pushLink(msg.data["conference_id"], msg.data["screen"]))
     }
 }

@@ -9,7 +9,6 @@ import com.call4paper.app.data.auth.Profile
 import com.call4paper.app.data.auth.SessionManager
 import com.call4paper.app.data.local.Settings
 import com.call4paper.app.data.messaging.Notifier
-import com.call4paper.app.data.messaging.PushRegistrar
 import com.call4paper.app.di.AppScope
 import com.call4paper.app.feature.auth.explain
 import com.call4paper.app.feature.auth.getGoogleIdToken
@@ -42,16 +41,20 @@ data class AccountUiState(
 class AccountViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val session: SessionManager,
-    private val push: PushRegistrar,
     private val settings: Settings,
     private val notifier: Notifier,
     @AppScope private val scope: CoroutineScope
 ) : ViewModel() {
     private val _state = MutableStateFlow(AccountUiState().current())
     val state: StateFlow<AccountUiState> = _state.asStateFlow()
+    val username: StateFlow<String?> = session.username
 
     /** Each time the screen comes to the front: the permission may have changed in Android's settings. */
     fun refresh() = _state.update { it.current() }
+
+    fun loadName() {
+        viewModelScope.launch { session.loadName() }
+    }
 
     private fun AccountUiState.current() =
         copy(profile = auth.profile, notifications = settings.notificationsOn && notifier.allowed)
@@ -59,7 +62,7 @@ class AccountViewModel @Inject constructor(
     fun setNotifications(on: Boolean) {
         settings.notificationsOn = on
         refresh()
-        scope.launch { push.setEnabled(on) }
+        scope.launch { session.syncPush() }
     }
 
     fun signOut() {

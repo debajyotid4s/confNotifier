@@ -56,15 +56,21 @@ sign-up, password reset and deletion can be tried without touching real accounts
   address) or Google. Firebase remembers the user on the phone, so the app starts signed
   in, also offline. `SessionManager` trades that for the backend's own token, which lasts
   a week and is renewed when a request needs it. A password reset signs the account out
-  on every phone.
+  on every phone. The backend makes up a user name for each new account
+  (`auth_username.go`), which the Account page shows.
 - **Offline first.** The list comes from Room and is refreshed behind it. A new
   install starts with the list in `assets/`, because the free server sleeps when unused
   and its first answer can take a minute.
 - **Bookmarks** change at once on the phone. A change the backend does not have yet
   is sent again later.
-- **Reminders** come 7, 3 and 1 days before a bookmarked deadline, from the phone itself
-  (`ReminderWorker`), so they need neither push nor the server.
-- **Pushes** tell about a deadline that moved. Tapping one opens its conference.
+- **Two notifications.** Every day everybody gets the deadlines of the next 30 days, as in
+  the Telegram digest: a push from the backend to the topic `all_users`. Every night after 9
+  the phone itself (`BookmarkReminder`) tells how many days are left for the user's own
+  bookmarks, and which of their deadlines moved. That needs neither push nor a connection.
+- **Notifications are on** until the user turns them off on the Account page. Android 13
+  and later want the user's permission: the app asks for it at the first start, and once
+  more at the first bookmark. `PushRegistrar.sync` keeps Firebase and the backend in step
+  with the switch.
 - **Deadlines.** A conference shows its first deadline that is still open. Once the
   abstract deadline has passed, that is the full paper one.
 

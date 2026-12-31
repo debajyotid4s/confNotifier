@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.call4paper.app.R
+import com.call4paper.app.ui.components.CardShape
 import com.call4paper.app.ui.components.MainButton
 import com.call4paper.app.ui.components.Notice
 import com.call4paper.app.ui.components.PageList
@@ -73,7 +75,7 @@ fun WelcomeScreen(onEmail: () -> Unit, onTerms: () -> Unit, onGuest: () -> Unit)
         item { PageTitle("Welcome to Call4Paper", "Never miss a paper deadline") }
         item {
             Text(
-                "Every academic conference in Bangladesh in one place. With a free account you can bookmark conferences, and you are reminded 7, 3 and 1 days before their deadlines.",
+                "Every academic conference in Bangladesh in one place. With a free account you can bookmark conferences, and every night the app tells you how many days are left.",
                 style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft
             )
         }
@@ -114,8 +116,8 @@ fun SignInSheet(weekly: Boolean, onEmail: () -> Unit, onTerms: () -> Unit, onDis
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 20.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (weekly) "You are browsing as a guest" else "Sign in to bookmark", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
             Text(
-                if (weekly) "Sign in or create a free account to bookmark conferences. You are then reminded 7, 3 and 1 days before their deadlines."
-                else "The conference is saved as soon as you are signed in, and you are reminded before its deadline.",
+                if (weekly) "Sign in or create a free account to bookmark conferences. Every night the app then tells you how many days are left."
+                else "The conference is saved as soon as you are signed in. Every night the app then tells you how many days are left.",
                 style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft
             )
             SignInChoices(onEmail, onTerms)
@@ -173,7 +175,13 @@ private fun ColumnScope.Verify(address: String, state: AuthUiState, vm: AuthView
     Panel {
         Text("We sent a link to", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
         Text(address, style = MaterialTheme.typography.titleSmall)
-        Text("Open it on any device, then come back here. It can land in your spam folder.", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
+        Text("Open it on any device, then come back here.", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
+    }
+    Surface(Modifier.fillMaxWidth(), CardShape, colors.warnSoft, colors.ink) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Not in your inbox?", style = MaterialTheme.typography.titleSmall, color = colors.warn)
+            Text("Look in your spam or junk folder. If the email is there, mark it as not spam, then open the link.", style = MaterialTheme.typography.bodyMedium)
+        }
     }
     Messages(state)
     MainButton("I opened the link", { vm.checkVerified() }, Modifier.fillMaxWidth(), busy = state.busy)

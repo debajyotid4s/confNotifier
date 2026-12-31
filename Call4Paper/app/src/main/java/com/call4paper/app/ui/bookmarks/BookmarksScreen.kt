@@ -45,7 +45,7 @@ fun BookmarksScreen(
             !signedIn -> item {
                 EmptyPanel(
                     "Keep the conferences you care about",
-                    "Sign in to bookmark a conference. The app then reminds you 7, 3 and 1 days before its deadline, and tells you when the deadline moves.",
+                    "Sign in to bookmark a conference. Every night the app then tells you how many days are left, and whether the deadline has moved.",
                     "Sign in", onSignIn
                 )
             }
@@ -58,7 +58,7 @@ fun BookmarksScreen(
                 item {
                     Row(Modifier.fillMaxWidth()) {
                         Text(
-                            "You are reminded 7, 3 and 1 days before each deadline.",
+                            "Every night after 9 the app tells you how many days are left.",
                             style = MaterialTheme.typography.bodySmall, color = colors.inkFaint
                         )
                     }

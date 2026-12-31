@@ -382,10 +382,12 @@ func TestLivePushes(t *testing.T) {
 	}
 
 	drainOutbox(t, l.db)
-	if got := l.call(200, "POST", "/internal/notify-scraper-run", "", ""); !strings.Contains(got, `"enqueued":3`) || !strings.Contains(got, "Soon deadline") {
+	if got := l.call(200, "POST", "/internal/notify-scraper-run", "", ""); !strings.Contains(got, `"enqueued":3`) || !strings.Contains(got, ": Soon, abstract") {
 		t.Errorf("scraper-run = %s", got)
 	}
-	l.call(200, "POST", "/internal/notify-digest?time_of_day=evening", "", "")
+	if got := l.call(200, "POST", "/internal/notify-digest", "", ""); !strings.Contains(got, `"title":"1 deadline in the next 30 days"`) {
+		t.Errorf("digest = %s", got)
+	}
 	if got := l.call(200, "POST", "/internal/notify-daily", "", ""); !strings.Contains(got, `"ok":true`) {
 		t.Errorf("daily = %s", got)
 	}
@@ -393,7 +395,7 @@ func TestLivePushes(t *testing.T) {
 	restarted := httptest.NewServer(NewServer(l.db).Handler())
 	defer restarted.Close()
 	l.url = restarted.URL
-	for _, path := range []string{"notify-scraper-run", "notify-digest?time_of_day=evening", "notify-daily"} {
+	for _, path := range []string{"notify-scraper-run", "notify-digest", "notify-daily"} {
 		if got := l.call(200, "POST", "/internal/"+path, "", ""); !strings.Contains(got, "Already sent") {
 			t.Errorf("%s after a restart = %s", path, got)
 		}
@@ -497,6 +499,10 @@ func TestLiveSignInIsAtomic(t *testing.T) {
 // repeat that queued nothing does not.
 func TestLiveQueueingWakesTheWorker(t *testing.T) {
 	l := startLive(t)
+	if got := l.call(200, "POST", "/internal/notify-digest", "", ""); !strings.Contains(got, noDeadline) {
+		t.Errorf("without a deadline = %s", got)
+	}
+	l.save(map[string]any{"title": "Soon", "website": "https://soon.example.org", "abstract_deadline": inDays(3)})
 	s := NewServer(l.db)
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()

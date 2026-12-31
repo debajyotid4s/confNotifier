@@ -33,15 +33,16 @@ for papers, and shows their dates in an Android app and a Telegram channel.
 | **News arrives too late.** By the time a call is shared on social media, the deadline has often passed. | Looks for new conferences four times a day. |
 | **Deadlines move without notice.** Extensions are common, and usually only a line on the conference page changes. | Checks close deadlines again up to three times a day, and announces the new date next to the old one. |
 | **One conference has many dates.** An abstract deadline that has passed can hide a full paper deadline that is still open. | Shows the next deadline you can still meet, and the days left until it. |
-| **Deadlines are easy to forget.** | Reminds you 7, 3 and 1 days before the deadline of each conference you bookmarked. |
+| **Deadlines are easy to forget.** | Tells you every night how many days are left for the conferences you bookmarked, and whether a deadline has moved. |
 | **Planning a year is hard.** | Puts deadlines and conference days in one calendar, and adds them to your own. |
 
 ## The Android app
 
 - **No account needed** to browse the calendar, the list and every conference.
 - **Works offline.** The list opens at once and is refreshed when there is a connection.
-- **Bookmarks and reminders** with a free account: email or Google.
-- **Notifications** when the deadline of a bookmarked conference moves.
+- **Bookmarks** with a free account: email or Google.
+- **Two notifications:** every day the deadlines of the next 30 days, and every night
+  those of your own bookmarks. One switch turns them off.
 - **Share** a conference, open its website, or add it to your calendar.
 - **Light and dark** design, readable with large text. Android 7 or later.
 
@@ -82,10 +83,10 @@ flowchart LR
 
 ## Privacy
 
-Browsing needs no account. An account is used only for bookmarks and notifications. There
-are no ads and no usage tracking, and your data is not sold. Deleting the account in the
-app removes it at once, with everything stored under it. The app shows the full terms and
-privacy policy.
+Browsing needs no account. An account is used only for bookmarks and what the app tells you
+about them. There are no ads and no usage tracking, and your data is not sold. Deleting
+the account in the app removes it at once, with everything stored under it. The app shows
+the full terms and privacy policy.
 
 ## For developers
 

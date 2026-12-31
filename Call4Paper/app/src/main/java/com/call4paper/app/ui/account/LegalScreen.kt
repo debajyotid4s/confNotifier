@@ -22,8 +22,8 @@ private val TERMS = listOf(
 )
 
 private val PRIVACY = listOf(
-    "Without an account" to "We keep no data about you. The server's log shows the internet address of each request for a few days, as most websites' logs do.",
-    "With an account" to "We store your email address, your bookmarks, and an identifier of your phone that notifications are sent to. At each sign-in we also store the time, your internet address, the phone model and the Android version, to protect accounts. We never see your password.",
+    "Without an account" to "We keep no data about you. The server's log shows the internet address of each request for a few days, as most websites' logs do. Google Firebase gives your phone an identifier, so that it can get the daily notification.",
+    "With an account" to "We store your email address, a user name that the server makes up, your bookmarks, and an identifier of your phone that notifications are sent to. At each sign-in we also store the time, your internet address, the phone model and the Android version, to protect accounts. We never see your password.",
     "Crashes" to "When the app crashes, a technical report goes to us through Google Firebase. It contains the phone model and what the app was doing, not your name or email.",
     "Who else is involved" to "Google Firebase handles sign-in, notifications and crash reports. Render runs the server and Neon the database. We do not sell or share your data, and there are no ads and no usage tracking.",
     "Deleting" to "Delete the account on the Account screen, and it is gone at once with everything stored under it.",
@@ -34,7 +34,7 @@ private val PRIVACY = listOf(
 fun LegalScreen(onBack: () -> Unit) {
     PageList {
         item { RoundButton(R.drawable.ic_back, "Back", onBack) }
-        item { PageTitle("30 December 2026", "Terms and privacy") }
+        item { PageTitle("1 January 2027", "Terms and privacy") }
         item { SectionTitle("Terms") }
         items(TERMS.size) { Paragraph(null, TERMS[it]) }
         item { SectionTitle("Privacy") }

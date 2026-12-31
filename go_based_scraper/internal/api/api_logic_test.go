@@ -80,19 +80,27 @@ func TestPingAndLog(t *testing.T) {
 	}
 }
 
-func TestDigestBodyFor(t *testing.T) {
-	empty := digestBodyFor(nil, "morning", "Good morning")
-	if !strings.Contains(empty, "check today's CFP deadlines") {
-		t.Errorf("empty morning = %q", empty)
+func TestDigestFor(t *testing.T) {
+	today := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	was := today.AddDate(0, 0, 2)
+	in := func(days int, title string, previous *time.Time) digestLine {
+		return digestLine{title, "abstract", today.AddDate(0, 0, days), previous, days}
 	}
-	evening := digestBodyFor(nil, "evening", "Evening check-in")
-	if !strings.Contains(evening, "anything closing soon?") {
-		t.Errorf("empty evening = %q", evening)
-	}
-	samples := []deadlineSample{{Title: "NeurIPS 2026", Deadline: daysFromNow(3)}}
-	morning := digestBodyFor(samples, "morning", "Good morning")
-	if !strings.HasPrefix(morning, "Good morning — NeurIPS 2026 deadline ") {
-		t.Errorf("morning sample = %q", morning)
+	far := []digestLine{in(40, "A", nil), in(50, "B", nil), in(400, "C", nil), in(500, "D", nil)}
+	many := []digestLine{in(0, "A", nil), in(1, "B", nil), in(2, "C", nil), in(3, "D", nil), in(4, "E", nil), in(5, "F", nil), in(30, "G", nil), in(31, "H", nil)}
+	for name, c := range map[string]struct {
+		open        []digestLine
+		title, body string
+	}{
+		"nothing open": {nil, "", ""},
+		"one, moved":   {append([]digestLine{in(9, "ICX 2027 (Dhaka), a long tail", &was)}, far...), "1 deadline in the next 30 days", "10 Jan: ICX 2027, abstract, was 3 Jan"},
+		"many": {many, "7 deadlines in the next 30 days",
+			"1 Jan: A, abstract\n2 Jan: B, abstract\n3 Jan: C, abstract\n4 Jan: D, abstract\n5 Jan: E, abstract\nand 2 more"},
+		"only later": {far, "The next deadlines", "10 Feb 2027: A, abstract\n20 Feb 2027: B, abstract\n5 Feb 2028: C, abstract"},
+	} {
+		if title, body := digestFor(c.open); title != c.title || body != c.body {
+			t.Errorf("%s = %q\n%q, want %q\n%q", name, title, body, c.title, c.body)
+		}
 	}
 }
 

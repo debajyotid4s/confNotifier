@@ -56,6 +56,11 @@ class SessionManager @Inject constructor(
     private val _state = MutableStateFlow(read())
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
+    private val _username = MutableStateFlow(settings.username)
+
+    /** The name of the account. Null for a guest, and until the backend has told it. */
+    val username: StateFlow<String?> = _username.asStateFlow()
+
     private val _ended = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** Emits when the session was ended by somebody else: a password reset, a deleted account. */
@@ -75,14 +80,30 @@ class SessionManager @Inject constructor(
         val before = _state.value
         _state.value = read()
         if (_state.value == SessionState.SIGNED_IN && before != SessionState.SIGNED_IN) {
-            scope.launch { push.register() }
+            scope.launch { syncPush() }
         }
     }
 
-    /** At every start of the app. */
-    suspend fun resume() {
-        if (_state.value == SessionState.SIGNED_IN) push.refresh()
+    private fun keepName(name: String?) {
+        settings.username = name
+        _username.value = name
     }
+
+    /** Every sign-in brings the name along. This asks for it when the last one did not keep it. */
+    suspend fun loadName() {
+        if (_state.value != SessionState.SIGNED_IN || _username.value != null) return
+        try {
+            val name = api.get().getMe().username
+            if (_state.value == SessionState.SIGNED_IN) keepName(name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "name not loaded", e)
+        }
+    }
+
+    /** At every start of the app, and after the notification switch was used. */
+    suspend fun syncPush() = push.sync(signedIn = _state.value == SessionState.SIGNED_IN)
 
     /**
      * A new backend token instead of [refused] (null: there is none yet), or null when it
@@ -109,7 +130,7 @@ class SessionManager @Inject constructor(
         return null
     }
 
-    private suspend fun exchange(user: FirebaseUser): String {
+    private suspend fun exchange(user: FirebaseUser): String? {
         val response = api.get().login(
             AuthRequest(
                 provider = "firebase",
@@ -118,7 +139,9 @@ class SessionManager @Inject constructor(
                 device_info = "Android ${Build.VERSION.RELEASE} (${Build.DEVICE})"
             )
         )
+        if (auth.currentUser == null) return null // signed out while the backend answered
         tokens.save(response.token)
+        keepName(response.user.username)
         return response.token
     }
 
@@ -147,9 +170,11 @@ class SessionManager @Inject constructor(
     /** Forgets the user on this phone. Push comes last: it may make Firebase issue a new
      *  push token, which must not find a session to register with. */
     suspend fun clear() {
-        tokens.clear()
         auth.signOut()
+        tokens.clear()
+        keepName(null)
         _state.value = SessionState.GUEST
         push.forget()
+        scope.launch { syncPush() } // a guest keeps the daily summary
     }
 }

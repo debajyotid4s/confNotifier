@@ -42,13 +42,16 @@ class SessionTest {
     // The backend: the one token it accepts now, the bookmarks, and how it answers a sign-in.
     private var valid = "token-1"
     private var loginAnswer = 200
+    private var whileSigningIn = {}
     private var up = true
+    private val profile = """{"id":"u","username":"QuietFalcon42","email":"a@example.org","created_at":"2027-01-01T00:00:00Z"}"""
     private val saved = Collections.synchronizedSet(sortedSetOf(1))
 
     // The phone.
     private var token: String? = null
     private var user: FirebaseUser? = null
     private var unsent = emptySet<String>()
+    private var name: String? = null
     private val local = sortedSetOf<Int>()
 
     private lateinit var api: ApiService
@@ -65,15 +68,18 @@ class SessionTest {
                 val id = request.path!!.substringAfterLast('/').toIntOrNull()
                 return when {
                     !up -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                    line == "POST /auth/login" ->
-                        if (loginAnswer == 200) MockResponse().setBody("""{"token":"$valid","user":{"id":"u"}}""")
+                    line == "POST /auth/login" -> {
+                        whileSigningIn()
+                        if (loginAnswer == 200) MockResponse().setBody("""{"token":"$valid","user":$profile}""")
                         else MockResponse().setResponseCode(loginAnswer).setBody("""{"detail":"no"}""")
+                    }
                     line.startsWith("GET /conferences") -> MockResponse().setBody("[]")
                     !signedIn -> MockResponse().setResponseCode(401)
                     line == "GET /me/bookmarks" -> MockResponse().setBody(saved.joinToString(",", "[", "]") { """{"id":$it,"name":"C$it"}""" })
                     line.startsWith("POST /me/bookmarks/") ->
                         if (id == 404) MockResponse().setResponseCode(404) else { saved += id!!; MockResponse().setResponseCode(201).setBody("""{"ok":true}""") }
                     line.startsWith("DELETE /me/bookmarks/") -> { saved -= id!!; MockResponse().setResponseCode(204) }
+                    line == "GET /me" -> MockResponse().setBody(profile)
                     line == "DELETE /me" || line == "POST /auth/logout" -> MockResponse().setBody("""{"ok":true}""")
                     else -> MockResponse().setResponseCode(500)
                 }
@@ -91,6 +97,8 @@ class SessionTest {
         val settings = mockk<Settings>()
         every { settings.unsentBookmarks } answers { unsent }
         every { settings.unsentBookmarks = any() } answers { unsent = firstArg() }
+        every { settings.username } answers { name }
+        every { settings.username = any() } answers { name = firstArg() }
         val dao = mockk<BookmarkDao>(relaxed = true)
         coEvery { dao.add(any()) } answers { local += firstArg<List<com.call4paper.app.data.local.BookmarkEntity>>().map { it.conferenceId } }
         coEvery { dao.remove(any()) } answers { local -= firstArg<Int>() }
@@ -206,6 +214,38 @@ class SessionTest {
         assertNull(token)
         assertTrue(unsent.isEmpty())
         coVerify { auth.signOut() }
+    }
+
+    @Test fun `the account has the name the backend gave it, until the sign-out`() = runBlocking {
+        assertNull(session.username.value)
+        bookmarks.sync()
+        assertEquals("QuietFalcon42", session.username.value)
+        assertEquals("kept for the next start", "QuietFalcon42", name)
+        session.loadName()
+        assertFalse("known already", "GET /me" in asked)
+        session.close()
+        assertNull(session.username.value)
+        assertNull(name)
+    }
+
+    @Test fun `a phone that signed in before names were kept asks for it`() = runBlocking {
+        token = valid
+        up = false
+        session.loadName()
+        assertNull(session.username.value)
+        assertEquals(SessionState.SIGNED_IN, session.state.value)
+        up = true
+        session.loadName()
+        assertEquals("QuietFalcon42", session.username.value)
+        assertEquals("no new sign-in", 0, logins())
+    }
+
+    @Test fun `signing out during a sign-in leaves nothing behind`() = runBlocking {
+        whileSigningIn = { runBlocking { session.clear() } }
+        bookmarks.sync()
+        assertNull(token)
+        assertNull(name)
+        assertEquals(SessionState.GUEST, session.state.value)
     }
 
     @Test fun `deleting the account signs out`() = runBlocking {

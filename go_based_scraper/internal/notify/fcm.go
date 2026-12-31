@@ -69,12 +69,14 @@ func (f *fcmPusher) Send(ctx context.Context, p Push) error {
 }
 
 // message is the FCM form of a push. The Android channel is the one the app
-// creates for that kind of push; an alert about a deadline wakes the phone.
+// creates for that kind of push; an alert about a deadline wakes the phone. The tag
+// makes today's digest take the place of yesterday's.
 func message(p Push) *messaging.Message {
 	ttl := pushTTL
-	channel, priority := "daily_digest", "normal"
+	android := messaging.AndroidNotification{ChannelID: "daily", Tag: "daily"}
+	priority := "normal"
 	if p.Data["type"] == "deadline_change" {
-		channel, priority = "deadline_change", "high"
+		android, priority = messaging.AndroidNotification{ChannelID: "bookmarks"}, "high"
 	}
 	return &messaging.Message{
 		//lint:ignore SA1019 the app registers FCM tokens, not installation IDs
@@ -84,7 +86,7 @@ func message(p Push) *messaging.Message {
 		Data:         p.Data,
 		Android: &messaging.AndroidConfig{
 			Priority: priority, TTL: &ttl,
-			Notification: &messaging.AndroidNotification{ChannelID: channel},
+			Notification: &android,
 		},
 	}
 }

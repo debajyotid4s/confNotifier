@@ -25,9 +25,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -65,9 +65,12 @@ class AppViewModel @Inject constructor(
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages: Flow<String> = _messages.receiveAsFlow()
 
-    /** Emits when it is time to ask Android for the notification permission: at the first bookmark. */
-    private val _askForNotifications = Channel<Unit>(Channel.CONFLATED)
-    val askForNotifications: Flow<Unit> = _askForNotifications.receiveAsFlow()
+    /** Emits when it is time to ask Android for the notification permission. */
+    private val _permissionRequests = Channel<Unit>(Channel.CONFLATED)
+    val permissionRequests: Flow<Unit> = _permissionRequests.receiveAsFlow()
+
+    /** Android's question is on the screen. */
+    private var askingForNotifications = false
 
     /** Null: a guest is not being asked to sign in. */
     var askingToSignIn by mutableStateOf<SignInReason?>(null)
@@ -102,18 +105,31 @@ class AppViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            combine(sessions.state, bookmarks.ids) { state, ids -> state == SessionState.SIGNED_IN && ids.isNotEmpty() }.filter { it }.first()
-            if (!settings.askedForNotifications && !notifier.allowed) {
-                settings.askedForNotifications = true
-                _askForNotifications.send(Unit)
-            }
+            combine(sessions.state, bookmarks.ids) { state, ids -> state == SessionState.SIGNED_IN && ids.isNotEmpty() }
+                .distinctUntilChanged().filter { it }.collect { askForNotifications(times = 2) }
         }
+    }
+
+    /**
+     * Notifications are on by default, but Android wants the user's word: the app asks for it
+     * at the first start, and after a "no" once more when there are bookmarks to remind of.
+     * From then on only the switch asks.
+     */
+    fun askForNotifications(times: Int = 1) {
+        if (askingForNotifications || settings.notificationAsks >= times || !settings.notificationsOn || notifier.allowed) return
+        askingForNotifications = true
+        settings.notificationAsks++
+        _permissionRequests.trySend(Unit)
+    }
+
+    fun notificationsAnswered() {
+        askingForNotifications = false
     }
 
     /** The app came to the front. */
     fun onStart() {
         repository.refresh()
-        viewModelScope.launch { sessions.resume() }
+        viewModelScope.launch { sessions.syncPush() }
         viewModelScope.launch { updates.check() }
         if (askingToSignIn == null && advice == Advice.WEEKLY) askingToSignIn = SignInReason.WEEKLY
     }

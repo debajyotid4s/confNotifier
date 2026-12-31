@@ -55,9 +55,9 @@ func TestFCMRequest(t *testing.T) {
 		want []string
 	}{
 		{Push{Token: "tok:APA91b", Title: "T", Body: "B", Data: map[string]string{"type": "deadline_change", "conference_id": "7"}},
-			[]string{`"token":"tok:APA91b"`, `"title":"T"`, `"body":"B"`, `"conference_id":"7"`, `"channel_id":"deadline_change"`, `"priority":"high"`, `"ttl":"43200s"`}},
-		{Push{Topic: "all_users", Title: "T", Body: "B", Data: map[string]string{"type": "reminder"}},
-			[]string{`"topic":"all_users"`, `"channel_id":"daily_digest"`, `"priority":"normal"`}},
+			[]string{`"token":"tok:APA91b"`, `"title":"T"`, `"body":"B"`, `"conference_id":"7"`, `"channel_id":"bookmarks"`, `"priority":"high"`, `"ttl":"43200s"`}},
+		{Push{Topic: "all_users", Title: "T", Body: "B", Data: map[string]string{"type": "daily_digest"}},
+			[]string{`"topic":"all_users"`, `"channel_id":"daily"`, `"tag":"daily"`, `"priority":"normal"`}},
 	} {
 		if err := p.Send(context.Background(), c.push); err != nil {
 			t.Fatal(err)

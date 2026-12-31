@@ -1,19 +1,15 @@
 name: App push
 
-# Asks the API to queue the Android app's push notifications: the morning and
-# evening digest, and each user's alerts for bookmarked deadlines.
+# Asks the API to send the Android app's daily notification: the submission deadlines
+# of the next 30 days, as in the Telegram digest. The app itself makes the other one,
+# every night, about the user's own bookmarks.
 #
-# Off until the API is running again: it starts only when the repository variable
-# APP_PUSH is "on" (Settings > Secrets and variables > Actions > Variables).
+# It runs only when the repository variable APP_PUSH is "on" (Settings > Secrets and
+# variables > Actions > Variables).
 on:
   schedule:
-    - cron: "7 2 * * *" # morning: 08:07 in Bangladesh
-    - cron: "7 13 * * *" # evening: 19:07 in Bangladesh
+    - cron: "7 2 * * *" # 08:07 in Bangladesh; GitHub often starts it hours late
   workflow_dispatch:
-    inputs:
-      time_of_day:
-        type: choice
-        options: [morning, evening]
 
 permissions: {}
 
@@ -28,16 +24,10 @@ jobs:
     timeout-minutes: 10
     env:
       NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
-      TIME_OF_DAY: ${{ inputs.time_of_day || (github.event.schedule == '7 13 * * *' && 'evening' || 'morning') }}
     steps:
       # The API answers a repeated call with "already sent", so retrying while the
       # free instance wakes up is safe.
-      - name: Queue the pushes
+      - name: Queue the push
         run: |
-          queue() {
-            curl -sS --fail-with-body --max-time 90 --retry 5 --retry-delay 15 --retry-all-errors \
-              -X POST -H "X-Notify-Secret: $NOTIFY_SECRET" "https://confnotifier.onrender.com/internal/$1"
-            echo
-          }
-          queue "notify-digest?time_of_day=$TIME_OF_DAY"
-          if [ "$TIME_OF_DAY" = morning ]; then queue notify-bookmarks; fi
+          curl -sS --fail-with-body --max-time 90 --retry 5 --retry-delay 15 --retry-all-errors \
+            -X POST -H "X-Notify-Secret: $NOTIFY_SECRET" https://confnotifier.onrender.com/internal/notify-digest

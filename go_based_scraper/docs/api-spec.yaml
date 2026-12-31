@@ -563,19 +563,11 @@ paths:
       - url: https://confnotifier.onrender.com
     post:
       tags: [internal]
-      summary: Broadcast the morning or evening digest to the topic.
+      summary: Broadcast the daily digest, the deadlines of the next 30 days, to the topic (once a day).
       security: [{ internalsecret: [] }]
-      parameters:
-        - name: time_of_day
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [morning, evening]
-            default: morning
       responses:
         '200':
-          description: Broadcast sent.
+          description: Broadcast queued, or "sent" is false when it already was today or no deadline is open.
           content:
             application/json:
               schema:
@@ -585,7 +577,9 @@ paths:
                   ok: { type: boolean }
                   sent: { type: boolean }
                   topic: { type: string }
+                  title: { type: string }
                   body: { type: string }
+                  message: { type: string }
         '401': { $ref: '#/components/responses/BadSecret' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/Unavailable' }

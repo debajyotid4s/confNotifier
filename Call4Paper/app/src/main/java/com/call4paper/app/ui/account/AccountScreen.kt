@@ -68,8 +68,10 @@ private val MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
 @Composable
 fun AccountScreen(session: SessionState, onEmail: () -> Unit, onTerms: () -> Unit, vm: AccountViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val username by vm.username.collectAsStateWithLifecycle()
     LifecycleResumeEffect(session) {
         vm.refresh()
+        vm.loadName()
         onPauseOrDispose {}
     }
     PageList {
@@ -86,13 +88,11 @@ fun AccountScreen(session: SessionState, onEmail: () -> Unit, onTerms: () -> Uni
                 }
             }
             SessionState.UNVERIFIED -> item {
-                EmptyPanel("Confirm your email", "Open the link we sent to ${state.profile?.email.orEmpty()} to finish signing up.", "Continue", onEmail)
+                EmptyPanel("Confirm your email", "Open the link we sent to ${state.profile?.email.orEmpty()} to finish signing up. If it is not in your inbox, look in the spam folder.", "Continue", onEmail)
             }
-            SessionState.SIGNED_IN -> {
-                state.profile?.let { item { ProfilePanel(it) } }
-                item { NotificationSwitch(state.notifications, vm::setNotifications) }
-            }
+            SessionState.SIGNED_IN -> state.profile?.let { item { ProfilePanel(it, username) } }
         }
+        item { NotificationSwitch(state.notifications, session == SessionState.SIGNED_IN, vm::setNotifications) }
         item {
             Panel(padding = PaddingValues(0.dp)) {
                 Column {
@@ -112,15 +112,15 @@ fun AccountScreen(session: SessionState, onEmail: () -> Unit, onTerms: () -> Uni
 }
 
 @Composable
-private fun ProfilePanel(profile: Profile) {
+private fun ProfilePanel(profile: Profile, username: String?) {
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(52.dp).background(colors.accentSoft, CircleShape), contentAlignment = Alignment.Center) {
-                Text((profile.name ?: profile.email).take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = colors.accent)
+                Text((username ?: profile.email).take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = colors.accent)
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                profile.name?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
-                Text(profile.email, style = MaterialTheme.typography.bodyMedium, color = if (profile.name == null) colors.ink else colors.inkSoft)
+                username?.let { Text(it, style = MaterialTheme.typography.titleLarge) }
+                Text(profile.email, style = MaterialTheme.typography.bodyMedium, color = if (username == null) colors.ink else colors.inkSoft)
                 profile.createdAt?.let {
                     val since = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(MONTH)
                     Text("Member since $since", style = MaterialTheme.typography.bodySmall, color = colors.inkFaint)
@@ -131,7 +131,7 @@ private fun ProfilePanel(profile: Profile) {
 }
 
 @Composable
-private fun NotificationSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+private fun NotificationSwitch(on: Boolean, signedIn: Boolean, onChange: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         onChange(true)
@@ -151,7 +151,8 @@ private fun NotificationSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Notifications", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "7, 3 and 1 days before a bookmarked deadline, and when one moves",
+                    if (signedIn) "Every day the next deadlines, and every night after 9 those of your bookmarks"
+                    else "Every day the next deadlines",
                     style = MaterialTheme.typography.bodySmall, color = colors.inkSoft
                 )
             }

@@ -48,6 +48,16 @@ func drainOutbox(t *testing.T, p *store.Pool) {
 	}
 }
 
+// seedConference inserts a conference whose abstract is due in three days.
+func seedConference(t *testing.T, p *store.Pool) {
+	t.Helper()
+	if _, err := p.Exec(context.Background(),
+		"INSERT INTO conferences (title, website, abstract_deadline) VALUES ('Digest', $1, CURRENT_DATE + 3)",
+		"https://digest.test/"+uuid4()); err != nil {
+		t.Fatalf("seed conference: %v", err)
+	}
+}
+
 // seedDevice inserts a throwaway user with one device token.
 func seedDevice(t *testing.T, p *store.Pool) {
 	t.Helper()
@@ -140,6 +150,7 @@ func TestScraperRunEnqueuesOneRowPerDevice(t *testing.T) {
 
 	seedDevice(t, p)
 	seedDevice(t, p)
+	seedConference(t, p)
 	h := NewServer(p).Handler()
 
 	rr := post(t, h, "/internal/notify-scraper-run", "test-internal-secret")
@@ -166,10 +177,11 @@ func TestDigestEnqueuesOneTopicRow(t *testing.T) {
 	p := testAPIPool(t)
 	drainOutbox(t, p)
 	defer drainOutbox(t, p)
+	seedConference(t, p)
 
 	h := NewServer(p).Handler()
 
-	rr := post(t, h, "/internal/notify-digest?time_of_day=evening", "test-internal-secret")
+	rr := post(t, h, "/internal/notify-digest", "test-internal-secret")
 	if rr.Code != http.StatusOK {
 		t.Fatalf("digest = %d, want 200", rr.Code)
 	}
@@ -185,35 +197,19 @@ func TestDigestEnqueuesOneTopicRow(t *testing.T) {
 	}
 }
 
-// TestDigestRejectsBadTimeOfDay: invalid time_of_day is rejected before any
-// enqueue.
-func TestDigestRejectsBadTimeOfDay(t *testing.T) {
-	p := testAPIPool(t)
-	drainOutbox(t, p)
-	defer drainOutbox(t, p)
-
-	h := NewServer(p).Handler()
-	rr := post(t, h, "/internal/notify-digest?time_of_day=noon", "test-internal-secret")
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("digest bad time_of_day = %d, want 400", rr.Code)
-	}
-	if rows := scanOutbox(t, p, ""); len(rows) != 0 {
-		t.Fatalf("enqueued %d rows on a rejected request, want 0", len(rows))
-	}
-}
-
-// TestDigestIsIdempotentWithinDay: a second digest for the same time_of_day on
-// the same day is a no-op (marker), so no second topic row is enqueued.
+// TestDigestIsIdempotentWithinDay: a second digest on the same day is a no-op
+// (marker), so no second topic row is enqueued.
 func TestDigestIsIdempotentWithinDay(t *testing.T) {
 	p := testAPIPool(t)
 	drainOutbox(t, p)
 	defer drainOutbox(t, p)
+	seedConference(t, p)
 
 	h := NewServer(p).Handler()
-	if rr := post(t, h, "/internal/notify-digest?time_of_day=morning", "test-internal-secret"); rr.Code != http.StatusOK {
+	if rr := post(t, h, "/internal/notify-digest", "test-internal-secret"); rr.Code != http.StatusOK {
 		t.Fatalf("first digest = %d, want 200", rr.Code)
 	}
-	if rr := post(t, h, "/internal/notify-digest?time_of_day=morning", "test-internal-secret"); rr.Code != http.StatusOK {
+	if rr := post(t, h, "/internal/notify-digest", "test-internal-secret"); rr.Code != http.StatusOK {
 		t.Fatalf("second digest = %d, want 200", rr.Code)
 	}
 	rows := scanOutbox(t, p, "WHERE kind = 'digest' AND topic IS NOT NULL")

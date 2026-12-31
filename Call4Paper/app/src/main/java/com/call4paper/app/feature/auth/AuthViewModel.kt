@@ -157,7 +157,7 @@ class AuthViewModel @Inject constructor(
         run {
             if (repo.resendVerification()) {
                 startWait()
-                _state.update { it.copy(info = "Sent again. Look in your spam folder too.") }
+                _state.update { it.copy(info = "Sent again. It can take a minute.") }
             } else _state.update { it.copy(error = "The email could not be sent. Try again later.") }
         }
     }

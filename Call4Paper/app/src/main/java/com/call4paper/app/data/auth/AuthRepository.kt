@@ -17,7 +17,7 @@ import javax.inject.Singleton
 private const val TAG = "AuthRepository"
 
 /** The signed-in person, as Firebase keeps them on the phone. */
-data class Profile(val email: String, val name: String?, val createdAt: Long?, val usesPassword: Boolean)
+data class Profile(val email: String, val createdAt: Long?, val usesPassword: Boolean)
 
 /**
  * Firebase Authentication: sign-up, email verification, password reset and every kind
@@ -34,7 +34,6 @@ class AuthRepository @Inject constructor(
         get() = currentUser?.let { user ->
             Profile(
                 email = user.email.orEmpty(),
-                name = user.displayName?.takeIf { it.isNotBlank() },
                 createdAt = user.metadata?.creationTimestamp?.takeIf { it > 0 },
                 usesPassword = user.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
             )

@@ -5,6 +5,8 @@ import com.call4paper.app.data.local.Settings
 import com.call4paper.app.data.remote.ApiService
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -15,10 +17,14 @@ private const val TOPIC = "all_users"
 private const val FCM_WAIT_MS = 5_000L
 private const val MONTH_MS = 30L * 24 * 60 * 60 * 1000
 
+/** In place of a time: asked for, but not confirmed. It may still happen, so it is due to be repeated and to be undone. */
+private const val BEGUN = 1L
+
 /**
- * This phone's push notifications: the token the backend sends news about bookmarks to,
- * and the topic of the daily digest. A failure is logged, never shown: it must not stop
- * a sign-in, and the next start tries again.
+ * This phone's push notifications: the topic of the daily summary, for everybody, and the
+ * token the backend sends news about bookmarks to, for a signed-in user. They are on until
+ * the user turns them off in the app. A failure is logged, never shown: it must not stop a
+ * sign-in, and the next start tries again.
  */
 @Singleton
 class PushRegistrar @Inject constructor(
@@ -26,28 +32,41 @@ class PushRegistrar @Inject constructor(
     private val api: dagger.Lazy<ApiService>
 ) {
     private val fcm get() = FirebaseMessaging.getInstance()
+    private val syncing = Mutex()
 
-    suspend fun setEnabled(on: Boolean) {
-        if (on) register() else attempt("turn off") {
-            settings.pushRegisteredAt = 0
-            fcm.unsubscribeFromTopic(TOPIC).await()
-            currentToken()?.let { api.get().deleteDevice(it) }
+    /**
+     * Brings Firebase and the backend in step with the switch and the sign-in: does what is
+     * not done yet or failed before, and registers again after a month, as Firebase advises.
+     */
+    suspend fun sync(signedIn: Boolean) = syncing.withLock {
+        val now = System.currentTimeMillis()
+        fun due(doneAt: Long) = now - doneAt > MONTH_MS
+        if (settings.notificationsOn) {
+            if (signedIn && due(settings.pushRegisteredAt)) attempt("register") {
+                val token = currentToken() ?: return@attempt
+                settings.pushRegisteredAt = BEGUN
+                api.get().postDevice(mapOf("fcm_token" to token))
+                settings.pushRegisteredAt = now
+            }
+            if (due(settings.summaryJoinedAt)) attempt("join the summary") {
+                settings.summaryJoinedAt = BEGUN
+                withTimeoutOrNull(FCM_WAIT_MS) { fcm.subscribeToTopic(TOPIC).await(); settings.summaryJoinedAt = now }
+            }
+        } else {
+            if (signedIn && settings.pushRegisteredAt > 0) attempt("unregister") {
+                api.get().deleteDevice(currentToken() ?: return@attempt)
+                settings.pushRegisteredAt = 0
+            }
+            if (settings.summaryJoinedAt > 0) attempt("leave the summary") {
+                withTimeoutOrNull(FCM_WAIT_MS) { fcm.unsubscribeFromTopic(TOPIC).await(); settings.summaryJoinedAt = 0 }
+            }
         }
     }
 
-    /** Sends this phone's token to the backend, unless the user turned notifications off. */
-    suspend fun register() {
-        if (!settings.notificationsOn) return
-        attempt("register") {
-            api.get().postDevice(mapOf("fcm_token" to fcm.token.await()))
-            fcm.subscribeToTopic(TOPIC).await()
-            settings.pushRegisteredAt = System.currentTimeMillis()
-        }
-    }
-
-    /** Registers again when the last time failed or was a month ago, as Firebase advises. */
-    suspend fun refresh() {
-        if (System.currentTimeMillis() - settings.pushRegisteredAt > MONTH_MS) register()
+    /** What was registered belongs to a token that Firebase no longer uses. */
+    fun startOver() {
+        settings.summaryJoinedAt = 0
+        settings.pushRegisteredAt = 0
     }
 
     suspend fun currentToken(): String? = withTimeoutOrNull(FCM_WAIT_MS) {
@@ -65,7 +84,7 @@ class PushRegistrar @Inject constructor(
      * the next user registers with a new one.
      */
     suspend fun forget() {
-        settings.pushRegisteredAt = 0
+        startOver()
         withTimeoutOrNull(FCM_WAIT_MS) { attempt("forget") { fcm.deleteToken().await() } }
     }
 

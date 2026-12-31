@@ -50,6 +50,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
 import com.call4paper.app.R
 import com.call4paper.app.data.auth.SessionState
+import com.call4paper.app.data.messaging.BOOKMARKS_LINK
 import com.call4paper.app.data.messaging.CONFERENCE_LINK
 import com.call4paper.app.data.messaging.UPCOMING_LINK
 import com.call4paper.app.feature.auth.EmailScreen
@@ -103,7 +104,7 @@ fun AppNavGraph(vm: AppViewModel, opensLink: Boolean) {
     val start = rememberSaveable { if (vm.isNew && !opensLink) WELCOME else Tab.CALENDAR.route }
     val ctx = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.notificationsAnswered() }
 
     // The app can stay open past midnight.
     var today by remember { mutableStateOf(LocalDate.now()) }
@@ -121,7 +122,7 @@ fun AppNavGraph(vm: AppViewModel, opensLink: Boolean) {
     }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(Unit) {
-        vm.askForNotifications.collect {
+        vm.permissionRequests.collect {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -134,13 +135,15 @@ fun AppNavGraph(vm: AppViewModel, opensLink: Boolean) {
     val sync by vm.sync.collectAsStateWithLifecycle()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val open: (Int) -> Unit = { id -> nav.navigate("conference/$id") }
+    val inApp = Tab.entries.any { it.route == route }
+    LaunchedEffect(inApp) { if (inApp) vm.askForNotifications() }
 
     CompositionLocalProvider(LocalToday provides today) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = colors.paper,
             snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = { if (Tab.entries.any { it.route == route }) BottomBar(route) { nav.openTab(it) } }
+            bottomBar = { if (inApp) BottomBar(route) { nav.openTab(it) } }
         ) { padding ->
             NavHost(
                 nav, startDestination = start, Modifier.padding(padding).consumeWindowInsets(padding),
@@ -170,7 +173,7 @@ fun AppNavGraph(vm: AppViewModel, opensLink: Boolean) {
                 composable(Tab.UPCOMING.route, deepLinks = listOf(navDeepLink { uriPattern = UPCOMING_LINK })) {
                     UpcomingScreen(conferences, bookmarked, sync, vm::refresh, open, vm::bookmark)
                 }
-                composable(Tab.BOOKMARKS.route) {
+                composable(Tab.BOOKMARKS.route, deepLinks = listOf(navDeepLink { uriPattern = BOOKMARKS_LINK })) {
                     val loading by vm.bookmarksLoading.collectAsStateWithLifecycle()
                     BookmarksScreen(
                         conferences, bookmarked, session == SessionState.SIGNED_IN, loading, sync, vm::refresh, open, vm::bookmark,

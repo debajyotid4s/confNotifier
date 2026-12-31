@@ -16,8 +16,12 @@ data class AuthRequest(
     val device_info: String? = null
 )
 
+/** [username] is made up by the backend when the account is created, such as "QuietFalcon42". */
 @Serializable
-data class AuthResponse(val token: String)
+data class UserDto(val username: String)
+
+@Serializable
+data class AuthResponse(val token: String, val user: UserDto)
 
 @Serializable
 data class ConferenceDto(
@@ -51,6 +55,9 @@ interface ApiService {
     /** [body] may name the device (`fcm_token`) that stops getting pushes. */
     @POST("auth/logout")
     suspend fun logout(@Body body: Map<String, String>)
+
+    @GET("me")
+    suspend fun getMe(): UserDto
 
     @DELETE("me")
     suspend fun deleteMe()

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -12,11 +13,16 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.call4paper.app.MainActivity
 import com.call4paper.app.R
+import com.call4paper.app.data.reminders.Night
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Shows the app's notifications. */
+/**
+ * Shows the app's two notifications: every day the next deadlines, which the backend
+ * sends to everybody, and every night the user's own bookmarks. Each takes the place of
+ * the one before.
+ */
 @Singleton
 class Notifier @Inject constructor(@ApplicationContext private val ctx: Context) {
     private val manager = NotificationManagerCompat.from(ctx)
@@ -24,19 +30,24 @@ class Notifier @Inject constructor(@ApplicationContext private val ctx: Context)
     /** The user lets the app show notifications, in Android's settings. */
     val allowed: Boolean get() = manager.areNotificationsEnabled()
 
-    /** A tap opens the conference, else the list of upcoming ones. */
-    fun show(conferenceId: Int?, title: String, body: String, channel: String = DEADLINES) {
+    /** A push that came while the app is open. Android shows the others itself. */
+    fun showDaily(title: String, body: String, link: Uri?) = show(DAILY, title, body, link ?: Uri.parse(UPCOMING_LINK))
+
+    fun showNight(night: Night) =
+        show(BOOKMARKS, night.title, night.body, Uri.parse(night.conferenceId?.let { CONFERENCE_LINK + it } ?: BOOKMARKS_LINK))
+
+    /** The channel is the tag too: the backend does the same. */
+    private fun show(channel: String, title: String, body: String, link: Uri) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        val id = conferenceId ?: 0
         val intent = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            data = pushLink(conferenceId?.toString(), "upcoming")
+            data = link
         }
-        val open = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         manager.notify(
-            id,
+            channel, 0,
             NotificationCompat.Builder(ctx, channel)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setColor(ContextCompat.getColor(ctx, R.color.accent))
@@ -50,30 +61,25 @@ class Notifier @Inject constructor(@ApplicationContext private val ctx: Context)
     }
 
     companion object {
-        private const val DEADLINES = "deadline_change"
-        private const val DIGEST = "daily_digest"
-        private const val CONFERENCES = "conference"
+        private const val DAILY = "daily"
+        private const val BOOKMARKS = "bookmarks"
 
         /**
          * The backend names a channel in each push, and Android shows a push itself while
          * the app is closed, so the channels are made when the app starts.
          */
-        fun createChannels(ctx: Context) = NotificationManagerCompat.from(ctx).createNotificationChannelsCompat(
-            listOf(
-                channel(DEADLINES, "Bookmarked deadlines", NotificationManagerCompat.IMPORTANCE_HIGH),
-                channel(DIGEST, "Daily digest", NotificationManagerCompat.IMPORTANCE_LOW),
-                channel(CONFERENCES, "Conferences", NotificationManagerCompat.IMPORTANCE_DEFAULT)
+        fun createChannels(ctx: Context) = NotificationManagerCompat.from(ctx).run {
+            createNotificationChannelsCompat(
+                listOf(
+                    channel(DAILY, "The next deadlines, every day", NotificationManagerCompat.IMPORTANCE_DEFAULT),
+                    channel(BOOKMARKS, "Your bookmarks, every night", NotificationManagerCompat.IMPORTANCE_HIGH)
+                )
             )
-        )
+            // Those of older versions.
+            for (old in listOf("deadline_change", "daily_digest", "conference")) deleteNotificationChannel(old)
+        }
 
         private fun channel(id: String, name: String, importance: Int) =
             NotificationChannelCompat.Builder(id, importance).setName(name).build()
-
-        /** The channel for the `type` field of a push. */
-        fun channelFor(type: String?): String = when (type) {
-            "deadline_change" -> DEADLINES
-            "daily_digest", "reminder" -> DIGEST
-            else -> CONFERENCES
-        }
     }
 }
