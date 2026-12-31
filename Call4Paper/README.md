@@ -49,7 +49,9 @@ sign-up, password reset and deletion can be tried without touching real accounts
 ## How it works
 
 - **Guests** see everything. Only a bookmark needs an account: the tapped conference is
-  kept and saved once the user has signed in.
+  kept and saved once the user has signed in. A new install starts with a welcome screen
+  (Google, email, or go on as a guest), and guests are reminded once a week that they can
+  sign in (`Advice.kt`).
 - **Sign-in.** Every way in goes through Firebase: email and password (with a verified
   address) or Google. Firebase remembers the user on the phone, so the app starts signed
   in, also offline. `SessionManager` trades that for the backend's own token, which lasts

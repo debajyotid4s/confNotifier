@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.call4paper.app.data.auth.Advice
 import com.call4paper.app.data.auth.SessionManager
 import com.call4paper.app.data.auth.SessionState
+import com.call4paper.app.data.auth.adviceFor
 import com.call4paper.app.data.bookmarks.BookmarkRepository
 import com.call4paper.app.data.conferences.ConferenceRepository
 import com.call4paper.app.data.conferences.SyncState
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -30,6 +33,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import javax.inject.Inject
+
+/** Why the ways to sign in slide up: a guest tapped a bookmark, or it is time for the weekly reminder. */
+enum class SignInReason { BOOKMARK, WEEKLY }
 
 /** What every screen shares: the list, the bookmarks, who is signed in, and messages. */
 @HiltViewModel
@@ -63,9 +69,14 @@ class AppViewModel @Inject constructor(
     private val _askForNotifications = Channel<Unit>(Channel.CONFLATED)
     val askForNotifications: Flow<Unit> = _askForNotifications.receiveAsFlow()
 
-    /** A guest tapped a bookmark. */
-    var askingToSignIn by mutableStateOf(false)
+    /** Null: a guest is not being asked to sign in. */
+    var askingToSignIn by mutableStateOf<SignInReason?>(null)
         private set
+
+    private val advice get() = adviceFor(session.value, settings.signInAskedAt, System.currentTimeMillis())
+
+    /** The app was never opened before: it starts with the welcome screen. */
+    val isNew: Boolean get() = advice == Advice.WELCOME
 
     /** Something the backend should know could not be sent. */
     private var bookmarksBehind = false
@@ -74,11 +85,13 @@ class AppViewModel @Inject constructor(
         viewModelScope.launch {
             sessions.state.collect { state ->
                 if (state == SessionState.SIGNED_IN) {
-                    askingToSignIn = false
+                    askingToSignIn = null
                     syncBookmarks()
                 } else bookmarks.clear()
             }
         }
+        // Whoever has just signed in or out needs no advice for a week.
+        viewModelScope.launch { sessions.state.drop(1).collect { asked() } }
         viewModelScope.launch {
             sessions.ended.collect { _messages.send("You were signed out. Sign in again to see your bookmarks.") }
         }
@@ -102,6 +115,12 @@ class AppViewModel @Inject constructor(
         repository.refresh()
         viewModelScope.launch { sessions.resume() }
         viewModelScope.launch { updates.check() }
+        if (askingToSignIn == null && advice == Advice.WEEKLY) askingToSignIn = SignInReason.WEEKLY
+    }
+
+    /** The guest has been asked: the next reminder comes in a week. */
+    fun asked() {
+        settings.signInAskedAt = System.currentTimeMillis()
     }
 
     /** The user pulled the list down. */
@@ -116,7 +135,7 @@ class AppViewModel @Inject constructor(
 
     fun bookmark(id: Int, on: Boolean) {
         val signedIn = session.value == SessionState.SIGNED_IN
-        if (!signedIn) askingToSignIn = true
+        if (!signedIn) askToSignIn()
         viewModelScope.launch {
             if (!bookmarks.set(id, on) && signedIn) {
 
@@ -128,12 +147,13 @@ class AppViewModel @Inject constructor(
 
     /** [forget]: the guest does not want to sign in, so the bookmark they tapped is dropped. */
     fun closeSignIn(forget: Boolean) {
-        askingToSignIn = false
+        askingToSignIn = null
+        asked()
         if (forget) bookmarks.forgetUnsent()
     }
 
     fun askToSignIn() {
-        askingToSignIn = true
+        askingToSignIn = SignInReason.BOOKMARK
     }
 
     fun say(message: String) {

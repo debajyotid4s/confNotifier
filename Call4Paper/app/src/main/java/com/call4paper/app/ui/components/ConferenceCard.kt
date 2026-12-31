@@ -1,12 +1,15 @@
 package com.call4paper.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +27,7 @@ import com.call4paper.app.data.conferences.Status
 import com.call4paper.app.data.conferences.SyncProblem
 import com.call4paper.app.data.conferences.SyncState
 import com.call4paper.app.data.conferences.datesText
+import com.call4paper.app.data.conferences.deadlines
 import com.call4paper.app.data.conferences.startsText
 import com.call4paper.app.data.conferences.status
 import com.call4paper.app.data.conferences.text
@@ -62,30 +66,61 @@ private fun statusLine(c: ConferenceEntity, status: Status): String = c.startsTe
 
 @Composable
 fun ConferenceCard(c: ConferenceEntity, bookmarked: Boolean, onOpen: () -> Unit, onBookmark: (Boolean) -> Unit) {
-    val status = c.status(LocalToday.current)
+    val today = LocalToday.current
+    val status = c.status(today)
     Panel(onClick = onOpen, padding = PaddingValues(start = 18.dp, top = 14.dp, end = 8.dp, bottom = 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SmallLabel(listOfNotNull(c.category, c.city).joinToString(" · "), Modifier.weight(1f), maxLines = 1)
             StatusPill(status)
         }
         Text(c.title, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        c.datesText()?.let { Text(it, style = MonoText.body, color = colors.inkSoft) }
+        if (status is Status.Open) NextDeadline(status)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (status is Status.Open) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${status.daysLeft}", style = MonoText.big, color = status.color)
-                Column {
-                    Text(if (status.daysLeft == 1L) "day left" else "days left", style = MaterialTheme.typography.labelMedium, color = colors.ink)
-                    Text("${status.deadline.type.label}, ${status.deadline.date.text()}", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (status is Status.Open) c.deadlines().filter { it != status.deadline }.forEach {
+                    Fact(it.type.label, it.date.text() + if (it.date < today) ", passed" else "")
                 }
-            } else Text(statusLine(c, status), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+                Fact("Conference", c.datesText() ?: "Not announced")
+                if (status !is Status.Open) Text(statusLine(c, status), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+            }
             BookmarkButton(c.title, bookmarked, onBookmark)
         }
+    }
+}
+
+/** The date to make next: the first thing to see on a card. */
+@Composable
+private fun NextDeadline(open: Status.Open) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 2.dp, end = 10.dp).background(open.softColor, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SmallLabel("${open.deadline.type.label} deadline", color = open.color)
+            Text(open.deadline.date.text(), style = MonoText.date, color = colors.ink)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text("${open.daysLeft}", style = MonoText.big, color = open.color)
+            Text(if (open.daysLeft == 1L) "day left" else "days left", style = MaterialTheme.typography.labelMedium, color = colors.ink)
+        }
+    }
+}
+
+/** A date with its name. The names take the same width, so the dates stand below each other; large text may need more. */
+@Composable
+private fun Fact(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label, Modifier.widthIn(min = 84.dp).alignByBaseline(), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1)
+        Text(value, Modifier.weight(1f).alignByBaseline(), style = MonoText.body, color = colors.ink)
     }
 }
 
 /** The colour of the days that are left. */
 val Status.Open.color: Color
     @Composable get() = if (daysLeft <= URGENT_DAYS) colors.warn else colors.accent
+
+private val Status.Open.softColor: Color
+    @Composable get() = if (daysLeft <= URGENT_DAYS) colors.warnSoft else colors.accentSoft
 
 @Composable
 private fun BookmarkButton(title: String, bookmarked: Boolean, onBookmark: (Boolean) -> Unit) {

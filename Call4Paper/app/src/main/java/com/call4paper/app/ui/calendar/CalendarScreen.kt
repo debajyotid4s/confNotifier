@@ -113,8 +113,8 @@ fun CalendarScreen(
         }
         item { MonthRow(YearMonth.from(today), month, events, ::show) }
 
-        // What the user picked comes first. Until then that is the next deadlines, and of the
-        // current month only what is left of it.
+        // The next deadlines belong to today, so only the current month has them. Below another
+        // month they would look like deadlines of that month.
         val picked = day
         val start = picked == null && month == YearMonth.from(today)
         if (start) nextDeadlines(next, bookmarked, onOpen, onBookmark)
@@ -123,7 +123,6 @@ fun CalendarScreen(
             start -> events("Still in ${month.name()}", inMonth.filter { it.until >= today }, "Nothing more this month.", onOpen)
             else -> events("In ${month.name()} ${month.year}", inMonth, "No deadline or conference this month.", onOpen)
         }
-        if (!start) nextDeadlines(next, bookmarked, onOpen, onBookmark)
         item { UpdatedLine(sync) }
     }
 }
@@ -238,7 +237,8 @@ private fun EventRow(event: CalendarEvent, onOpen: (Int) -> Unit) {
                 (event.deadline?.let { "${it.label} deadline" } ?: "Conference") + if (passed) " · passed" else "",
                 Modifier.weight(1f), color = if (passed) colors.inkFaint else colors.accent
             )
-            Text(if (event.deadline == null) c.datesText().orEmpty() else event.date.text(), style = MonoText.label, color = colors.inkSoft)
+            if (event.deadline == null) Text(c.datesText().orEmpty(), style = MonoText.label, color = colors.inkSoft)
+            else Text(event.date.text(), style = MonoText.body, color = if (passed) colors.inkSoft else colors.ink)
         }
         Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         c.city?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft) }

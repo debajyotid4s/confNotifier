@@ -22,6 +22,11 @@ class Settings @Inject constructor(@ApplicationContext ctx: Context) {
         get() = prefs.getBoolean("asked_for_notifications", false)
         set(value) = prefs.edit { putBoolean("asked_for_notifications", value) }
 
+    /** When the app last suggested an account to a guest. 0: never. */
+    var signInAskedAt: Long
+        get() = prefs.getLong("sign_in_asked_at", 0)
+        set(value) = prefs.edit { putLong("sign_in_asked_at", value) }
+
     /** When the backend last got this phone's push token. */
     var pushRegisteredAt: Long
         get() = prefs.getLong("push_registered_at", 0)

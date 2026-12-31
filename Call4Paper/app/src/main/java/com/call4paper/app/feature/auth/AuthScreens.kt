@@ -1,6 +1,9 @@
 package com.call4paper.app.feature.auth
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.clickable
@@ -8,10 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,10 +31,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -56,19 +65,57 @@ import com.call4paper.app.ui.components.SecondButton
 import com.call4paper.app.ui.components.TextAction
 import com.call4paper.app.ui.theme.colors
 
-/** Slides up when a guest taps a bookmark. */
+/** The first screen of a new install. */
+@Composable
+fun WelcomeScreen(onEmail: () -> Unit, onTerms: () -> Unit, onGuest: () -> Unit) {
+    PageList {
+        item { Logo() }
+        item { PageTitle("Welcome to Call4Paper", "Never miss a paper deadline") }
+        item {
+            Text(
+                "Every academic conference in Bangladesh in one place. With a free account you can bookmark conferences, and you are reminded 7, 3 and 1 days before their deadlines.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft
+            )
+        }
+        item {
+            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SignInChoices(onEmail, onTerms)
+                HorizontalDivider(color = colors.line)
+                SecondButton("Continue as a guest", onGuest, Modifier.fillMaxWidth().padding(top = 8.dp))
+                Text(
+                    "Guests can see everything. You can sign in later.", Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** The app's icon. Its picture has a wide empty edge, which Android cuts off too. */
+@Composable
+private fun Logo() {
+    Box(
+        Modifier.padding(top = 12.dp, bottom = 8.dp).size(76.dp).clip(RoundedCornerShape(18.dp)).background(colorResource(R.color.ic_launcher_background)),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(120.dp))
+    }
+}
+
+/** Slides up when a guest taps a bookmark, and once a week as a reminder ([weekly]). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SignInSheet(onEmail: () -> Unit, onTerms: () -> Unit, onDismiss: () -> Unit) {
+fun SignInSheet(weekly: Boolean, onEmail: () -> Unit, onTerms: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.paper, contentColor = colors.ink
     ) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 20.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Sign in to bookmark", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+            Text(if (weekly) "You are browsing as a guest" else "Sign in to bookmark", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
             Text(
-                "The conference is saved as soon as you are signed in, and you are reminded before its deadline.",
+                if (weekly) "Sign in or create a free account to bookmark conferences. You are then reminded 7, 3 and 1 days before their deadlines."
+                else "The conference is saved as soon as you are signed in, and you are reminded before its deadline.",
                 style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft
             )
             SignInChoices(onEmail, onTerms)

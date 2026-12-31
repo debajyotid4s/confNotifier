@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,7 +41,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -54,6 +54,7 @@ import com.call4paper.app.data.messaging.CONFERENCE_LINK
 import com.call4paper.app.data.messaging.UPCOMING_LINK
 import com.call4paper.app.feature.auth.EmailScreen
 import com.call4paper.app.feature.auth.SignInSheet
+import com.call4paper.app.feature.auth.WelcomeScreen
 import com.call4paper.app.ui.account.AccountScreen
 import com.call4paper.app.ui.account.LegalScreen
 import com.call4paper.app.ui.bookmarks.BookmarksScreen
@@ -77,20 +78,29 @@ private enum class Tab(val route: String, val label: String, @DrawableRes val ic
     ACCOUNT("account", "Account", R.drawable.ic_account)
 }
 
+private const val WELCOME = "welcome"
 private const val CONFERENCE = "conference/{id}"
 private const val EMAIL = "email"
 private const val LEGAL = "legal"
 
 /** Every tab keeps its place, and Back from any of them leads to the calendar. */
 private fun NavController.openTab(tab: Tab) = navigate(tab.route) {
-    popUpTo(graph.findStartDestination().id) { saveState = true }
+    popUpTo(Tab.CALENDAR.route) { saveState = true }
     launchSingleTop = true
     restoreState = true
 }
 
+/** From the welcome screen, or the email screen on top of it, into the app. Back does not return there. */
+private fun NavController.leaveWelcome() = navigate(Tab.CALENDAR.route) {
+    popUpTo(WELCOME) { inclusive = true }
+    launchSingleTop = true
+}
+
+/** [opensLink]: a notification opened the app, so its conference comes first and the welcome waits. */
 @Composable
-fun AppNavGraph(vm: AppViewModel) {
+fun AppNavGraph(vm: AppViewModel, opensLink: Boolean) {
     val nav = rememberNavController()
+    val start = rememberSaveable { if (vm.isNew && !opensLink) WELCOME else Tab.CALENDAR.route }
     val ctx = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -133,9 +143,16 @@ fun AppNavGraph(vm: AppViewModel) {
             bottomBar = { if (Tab.entries.any { it.route == route }) BottomBar(route) { nav.openTab(it) } }
         ) { padding ->
             NavHost(
-                nav, startDestination = Tab.CALENDAR.route, Modifier.padding(padding).consumeWindowInsets(padding),
+                nav, startDestination = start, Modifier.padding(padding).consumeWindowInsets(padding),
                 enterTransition = { fadeIn(tween(140)) }, exitTransition = { fadeOut(tween(70)) }
             ) {
+                composable(WELCOME) {
+                    LaunchedEffect(session) { if (session == SessionState.SIGNED_IN) nav.leaveWelcome() }
+                    WelcomeScreen(
+                        onEmail = { nav.navigate(EMAIL) }, onTerms = { nav.navigate(LEGAL) },
+                        onGuest = { vm.asked(); nav.leaveWelcome() }
+                    )
+                }
                 composable(Tab.CALENDAR.route) {
                     val update by vm.update.collectAsStateWithLifecycle()
                     CalendarScreen(conferences, bookmarked, sync, vm::refresh, open, vm::bookmark) {
@@ -173,17 +190,23 @@ fun AppNavGraph(vm: AppViewModel) {
                     ConferenceRoute(id, vm, id in bookmarked, onBack = { nav.popBackStack() })
                 }
                 composable(EMAIL) {
-                    LaunchedEffect(session) { if (session == SessionState.SIGNED_IN) nav.popBackStack(EMAIL, inclusive = true) }
+                    LaunchedEffect(session) {
+                        if (session == SessionState.SIGNED_IN) {
+                            if (nav.previousBackStackEntry?.destination?.route == WELCOME) nav.leaveWelcome()
+                            else nav.popBackStack(EMAIL, inclusive = true)
+                        }
+                    }
                     EmailScreen(onBack = { nav.popBackStack() })
                 }
                 composable(LEGAL) { LegalScreen(onBack = { nav.popBackStack() }) }
             }
         }
-        if (vm.askingToSignIn) SignInSheet(
+        vm.askingToSignIn?.let { reason -> SignInSheet(
+            weekly = reason == SignInReason.WEEKLY,
             onEmail = { vm.closeSignIn(forget = false); nav.navigate(EMAIL) },
             onTerms = { vm.closeSignIn(forget = false); nav.navigate(LEGAL) },
             onDismiss = { vm.closeSignIn(forget = true) }
-        )
+        ) }
     }
 }
 

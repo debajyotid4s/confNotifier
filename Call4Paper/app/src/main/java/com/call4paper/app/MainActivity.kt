@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         start.setKeepOnScreenCondition { app.conferences.value == null }
         setContent {
             Call4PaperTheme {
-                AppNavGraph(app)
+                AppNavGraph(app, opensLink = intent.data != null)
             }
         }
     }

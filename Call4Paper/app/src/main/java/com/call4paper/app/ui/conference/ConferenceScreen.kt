@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.call4paper.app.R
+import com.call4paper.app.data.conferences.DeadlineType
 import com.call4paper.app.data.conferences.Status
 import com.call4paper.app.data.conferences.SyncState
 import com.call4paper.app.data.conferences.datesText
@@ -110,16 +111,19 @@ private fun Heading(c: ConferenceEntity) {
     }
 }
 
+private val DeadlineType.row get() = "$label deadline"
+
 @Composable
 private fun Dates(c: ConferenceEntity) {
     val today = LocalToday.current
+    val next = c.status(today) as? Status.Open
     val rows = buildList<Triple<String, String, String?>> {
         c.deadlines().sortedBy { it.type }.forEach { d ->
             val note = listOfNotNull(
                 if (d.date < today) "Passed" else null,
                 d.extendedFrom?.let { "Extended from ${it.text()}" }
             ).joinToString(". ")
-            add(Triple("${d.type.label} deadline", d.date.text(), note.ifEmpty { null }))
+            add(Triple(d.type.row, d.date.text(), note.ifEmpty { null }))
         }
         if (isEmpty()) add(Triple("Deadline", "Not announced", null))
         add(Triple("Conference", c.datesText() ?: "Not announced", null))
@@ -131,7 +135,8 @@ private fun Dates(c: ConferenceEntity) {
             if (i > 0) HorizontalDivider(color = colors.line)
             Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 SmallLabel(label)
-                Text(value, style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+                if (next != null && label == next.deadline.type.row) Text(value, style = MonoText.date, color = next.color)
+                else Text(value, style = MaterialTheme.typography.bodyLarge, color = colors.ink)
                 note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft) }
             }
         }

@@ -48,6 +48,8 @@ object MonoText {
     val huge = mono(56, 60)
     /** The days left on a card. */
     val big = mono(28, 32)
+    /** The next deadline on a card. */
+    val date = mono(20, 26)
     val body = mono(14, 20)
     /** Section labels, written in capitals. */
     val label = mono(12, 16).copy(letterSpacing = 0.8.sp)
