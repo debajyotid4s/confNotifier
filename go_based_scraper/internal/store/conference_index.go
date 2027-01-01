@@ -30,8 +30,8 @@ func LoadConferenceIndex(ctx context.Context, p *Pool) (*ConferenceIndex, error)
 		}
 		ci.Add(id, toString(website), toString(title), toString(dateStart), dls)
 	}
-	log.Printf("Loaded dedup index: %d website(s), %d edition(s)",
-		len(ci.ByURL), len(ci.ByEdition))
+	log.Printf("Loaded dedup index: %d website(s), %d conference(s)",
+		len(ci.ByURL), len(ci.editions))
 	return ci, nil
 }
 

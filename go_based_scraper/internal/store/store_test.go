@@ -10,9 +10,6 @@ func TestNewConferenceIndex(t *testing.T) {
 	if ci.ByURL == nil {
 		t.Error("ByURL should not be nil")
 	}
-	if ci.ByEdition == nil {
-		t.Error("ByEdition should not be nil")
-	}
 }
 
 func TestConferenceIndexAdd(t *testing.T) {

@@ -51,11 +51,19 @@ func drainOutbox(t *testing.T, p *store.Pool) {
 // seedConference inserts a conference whose abstract is due in three days.
 func seedConference(t *testing.T, p *store.Pool) {
 	t.Helper()
-	if _, err := p.Exec(context.Background(),
-		"INSERT INTO conferences (title, website, abstract_deadline) VALUES ('Digest', $1, CURRENT_DATE + 3)",
-		"https://digest.test/"+uuid4()); err != nil {
+	saveConference(t, p, map[string]any{
+		"title": "Digest", "website": "https://digest.test/" + uuid4(),
+		"abstract_deadline": time.Now().UTC().AddDate(0, 0, 3).Format(time.DateOnly),
+	})
+}
+
+func saveConference(t *testing.T, p *store.Pool, conf map[string]any) int {
+	t.Helper()
+	res, err := store.SaveConference(context.Background(), p, conf, 0)
+	if err != nil {
 		t.Fatalf("seed conference: %v", err)
 	}
+	return res.ConfID
 }
 
 // seedDevice inserts a throwaway user with one device token.
@@ -227,13 +235,9 @@ func seedBookmarkTarget(t *testing.T, p *store.Pool) {
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	deadline := today.Add(3 * 24 * time.Hour)
 
-	var cid int
-	err := p.QueryRow(ctx,
-		"INSERT INTO conferences (title, website, date_start) VALUES ($1,$2,$3) RETURNING id",
-		"Conf "+tok, "https://conf.test/"+tok, today).Scan(&cid)
-	if err != nil {
-		t.Fatalf("seed conference: %v", err)
-	}
+	cid := saveConference(t, p, map[string]any{
+		"title": "Conf " + tok, "website": "https://conf.test/" + tok, "date_start": today.Format(time.DateOnly),
+	})
 	if _, err := p.Exec(ctx,
 		"INSERT INTO users (id, email, username) VALUES ($1,$2,$3) "+
 			"ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email",

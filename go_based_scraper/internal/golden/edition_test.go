@@ -1,6 +1,7 @@
 package golden
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -46,13 +47,16 @@ func TestEdition(t *testing.T) {
 		if got := conf.EditionYear(c.In.Title, website, start, dls); !sameYear(got, c.Year) {
 			t.Errorf("case %d EditionYear(%q) = %d, want %v", i, c.In.Title, got, derefInt(c.Year))
 		}
-		gotKey := conf.EditionKey(c.In.Title, start, website, dls)
+		gotKey := ""
+		if key, year := conf.TitleKey(c.In.Title), conf.EditionYear(c.In.Title, website, start, dls); key != "" && year != 0 {
+			gotKey = key + ":" + strconv.Itoa(year)
+		}
 		wantKey := ""
 		if c.Key != nil {
 			wantKey = *c.Key
 		}
 		if gotKey != wantKey {
-			t.Errorf("case %d EditionKey(%q)\n got %q\n want %q", i, c.In.Title, gotKey, wantKey)
+			t.Errorf("case %d title key and year of (%q)\n got %q\n want %q", i, c.In.Title, gotKey, wantKey)
 		}
 	}
 }

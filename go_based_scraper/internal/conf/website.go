@@ -33,6 +33,15 @@ func ConferenceWebsite(reported, source, pageText string) string {
 	return reported
 }
 
+// SiteHost returns the host of a web address, without www.
+func SiteHost(website string) string {
+	u := parseSimpleURL(strings.TrimSpace(website))
+	if u == nil {
+		return ""
+	}
+	return strings.TrimPrefix(u.Host, "www.")
+}
+
 func bareHost(u *url.URL) string {
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }

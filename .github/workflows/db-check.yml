@@ -30,7 +30,7 @@ jobs:
 
           echo "== expected tables (from db/schema_base.sql) =="
           missing=0
-          for t in bookmarks certspotter_cursor conference_deadlines conferences \
+          for t in bookmarks certspotter_cursor conference_counter conference_deadlines conferences \
                    daily_tasks deadline_change_history delivery_attempts device_tokens \
                    domain_stats domain_strategies job_leases login_events \
                    notification_log outbox run_lock scraper_runs seen_links \

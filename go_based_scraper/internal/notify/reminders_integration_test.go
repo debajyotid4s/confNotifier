@@ -110,9 +110,8 @@ func TestSendRemindersPropagatesPostError(t *testing.T) {
 func seedConf(t *testing.T, p *store.Pool, title, website string, daysAhead int) {
 	t.Helper()
 	dl := time.Now().UTC().AddDate(0, 0, daysAhead).Format("2006-01-02")
-	query := "INSERT INTO conferences (title, website, abstract_deadline) VALUES ($1,$2,$3) " +
-		"ON CONFLICT (website, date_start) DO NOTHING"
-	if _, err := p.Exec(context.Background(), query, title, website, dl); err != nil {
+	conf := map[string]any{"title": title, "website": website, "abstract_deadline": dl}
+	if _, err := store.SaveConference(context.Background(), p, conf, 0); err != nil {
 		t.Fatalf("seed %s: %v", title, err)
 	}
 }

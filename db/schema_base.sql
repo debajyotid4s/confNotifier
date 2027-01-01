@@ -10,8 +10,21 @@
 --
 -- Requires PostgreSQL 15+ (NULLS NOT DISTINCT index below).
 
+-- The next conference number. One row; the scraper counts it up in the transaction
+-- that saves the conference (internal/store/conference_number.go). Never set it back:
+-- a number belongs to one conference for ever, even after that was deleted.
+CREATE TABLE IF NOT EXISTS conference_counter (
+    only_row    BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (only_row),
+    next_number INTEGER NOT NULL CHECK (next_number BETWEEN 321123 AND 1000000)
+);
+INSERT INTO conference_counter (next_number) VALUES (321123) ON CONFLICT DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS conferences (
-    id                              SERIAL PRIMARY KEY,
+    -- The conference's number, six digits. It has no default: only a save that took
+    -- it from conference_counter can add a conference.
+    id                              INTEGER PRIMARY KEY,
+    -- short_name:year:id, such as icps:2026:321123. Written once, never changed.
+    code                            TEXT NOT NULL UNIQUE,
     title                           TEXT,
     date_start                      DATE,
     date_end                        DATE,
@@ -412,14 +425,15 @@ GRANT SELECT ON
     conferences, conference_deadlines, seen_links, scraper_runs,
     domain_strategies, source_state, domain_stats, certspotter_cursor,
     special_path_cache, run_lock, daily_tasks, outbox, deadline_change_history,
-    job_leases TO scraper;
+    job_leases, conference_counter TO scraper;
 GRANT INSERT ON
     seen_links, scraper_runs, domain_strategies, source_state,
     certspotter_cursor, special_path_cache, run_lock, daily_tasks,
     outbox, deadline_change_history TO scraper;
 GRANT UPDATE ON
     conferences, conference_deadlines, seen_links, scraper_runs,
-    certspotter_cursor, special_path_cache, deadline_change_history TO scraper;
+    certspotter_cursor, special_path_cache, deadline_change_history,
+    conference_counter TO scraper;
 GRANT DELETE ON
     seen_links, run_lock TO scraper;
 
@@ -456,7 +470,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE
 GRANT USAGE, SELECT ON SEQUENCE
     notification_log_id_seq, outbox_id_seq, delivery_attempts_id_seq TO api;
 GRANT USAGE, SELECT ON SEQUENCE
-    conferences_id_seq, conference_deadlines_id_seq, scraper_runs_id_seq,
+    conference_deadlines_id_seq, scraper_runs_id_seq,
     deadline_change_history_id_seq, outbox_id_seq TO scraper;
 GRANT USAGE, SELECT ON SEQUENCE
     deadline_change_history_id_seq TO verifier;

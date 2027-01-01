@@ -143,3 +143,6 @@ logs_*/
 /.github/workflows/scraper.yml
 /.github/workflows/daily_reminder.yml
 /.github/workflows/ci.yml
+
+# Private code review notes
+/project-review/

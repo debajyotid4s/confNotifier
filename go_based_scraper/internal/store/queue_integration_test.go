@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestQueueKeepsRetryWait(t *testing.T) {
@@ -56,11 +57,10 @@ func TestMovedConference(t *testing.T) {
 	if _, err := p.Exec(ctx, "INSERT INTO seen_links (url, status) VALUES ($1, 'extracted')", moved); err != nil {
 		t.Fatal(err)
 	}
-	var id int
-	if err := p.QueryRow(ctx, "INSERT INTO conferences (title, website, date_start, abstract_deadline) "+
-		"VALUES ('ICMOVED', $1, CURRENT_DATE + 20, CURRENT_DATE - 5) RETURNING id", old).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
+	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
+	id := saveTestConference(t, p, map[string]any{
+		"title": "ICMOVED", "website": old, "date_start": day(20), "abstract_deadline": day(-5),
+	})
 	rows, err := LoadVerificationRows(ctx, p, 30) // raw_source is NULL here
 	if err != nil {
 		t.Fatal(err)

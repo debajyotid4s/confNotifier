@@ -28,13 +28,13 @@ func TestIndexCanonicalisesURL(t *testing.T) {
 
 func TestEditionYearUsesDeadlineDates(t *testing.T) {
 	// No date_start, but a 2027 deadline: the edition year must come from the
-	// deadline, so a re-worded title for the same edition still merges.
+	// deadline, so a re-worded title on another page of the site still merges.
 	ci := NewConferenceIndex()
 	dls := []any{time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)}
 	ci.Add(11, "https://x.org/2027", "International Conference on Computing 2027", "", dls)
 
 	got := ci.FindByIdentityArgs(
-		"International Conference on Computing", "", "https://y.org", dls)
+		"International Conference on Computing", "", "https://x.org/home/cfp", dls)
 	if got != 11 {
 		t.Errorf("FindByIdentityArgs = %d, want 11 (deadline-derived edition year)", got)
 	}
@@ -45,10 +45,10 @@ func TestDeadlineTypeNamesDoNotLeakIntoEditionKey(t *testing.T) {
 	// key; make sure real dates still do.
 	ci := NewConferenceIndex()
 	ci.Add(3, "https://z.org", "ICECE 2026", "", []any{"2026-06-01"})
-	if ci.FindByIdentityArgs("ICECE", "", "https://other.org", []any{"2026-06-01"}) != 3 {
+	if ci.FindByIdentityArgs("ICECE", "", "https://z.org/cfp", []any{"2026-06-01"}) != 3 {
 		t.Error("expected merge via string date deadline")
 	}
-	if ci.FindByIdentityArgs("ICECE", "", "https://other.org", []any{"abstract"}) != 3 {
+	if ci.FindByIdentityArgs("ICECE", "", "https://z.org/cfp", []any{"abstract"}) != 3 {
 		// "abstract" is not a date, so no edition key can be derived from it;
 		// the title year 2026 still identifies the edition.
 		t.Log("type-name deadline ignored, as intended")

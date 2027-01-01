@@ -73,36 +73,3 @@ func extractDeadlineDate(v any) any {
 		return nil
 	}
 }
-
-// deadlineSetClause keeps a stored deadline when the fresh extraction has none, and
-// otherwise the later of the two: a second page still quoting the date from before
-// an extension must not undo it. Only the recheck, which reads the conference's own
-// page, may correct a deadline backwards.
-func deadlineSetClause() string {
-	parts := []string{}
-	for _, typ := range DeadlineTypes {
-		parts = append(parts,
-			fmt.Sprintf("%[1]s_deadline = GREATEST(EXCLUDED.%[1]s_deadline, conferences.%[1]s_deadline)", typ),
-			fmt.Sprintf("%[1]s_deadline_label = COALESCE(EXCLUDED.%[1]s_deadline_label, conferences.%[1]s_deadline_label)", typ))
-	}
-	return strings.Join(parts, ", ")
-}
-
-// deadlinePreviousSetClause captures the value a deadline moved *from*, once:
-// only the first real change is remembered, so a second extension does not
-// overwrite the original date the change notification compares against.
-func deadlinePreviousSetClause() string {
-	parts := []string{}
-	for _, typ := range DeadlineTypes {
-		parts = append(parts, fmt.Sprintf(
-			"%s_deadline_previous = CASE "+
-				"WHEN EXCLUDED.%s_deadline IS NOT NULL "+
-				"AND conferences.%s_deadline IS NOT NULL "+
-				"AND EXCLUDED.%s_deadline > conferences.%s_deadline "+
-				"AND conferences.%s_deadline_previous IS NULL "+
-				"THEN conferences.%s_deadline "+
-				"ELSE conferences.%s_deadline_previous END",
-			typ, typ, typ, typ, typ, typ, typ, typ))
-	}
-	return strings.Join(parts, ", ")
-}

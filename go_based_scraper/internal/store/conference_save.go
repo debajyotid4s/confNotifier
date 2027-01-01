@@ -20,8 +20,9 @@ type SaveConferenceResult struct {
 
 // SaveConference inserts or updates one conference and keeps the indexed
 // conference_deadlines child table in step, in the same transaction. When
-// existingID > 0 the extraction is merged into that row (edition-merge);
-// otherwise it upserts on (website, date_start).
+// existingID > 0, or the same website and start date are saved already, the
+// extraction is merged into that row. Otherwise it is a new conference and gets the
+// next number.
 //
 // The API reads conference_deadlines first and falls back to the wide columns,
 // so writing only the wide columns would leave users seeing the old deadline
@@ -33,15 +34,18 @@ func SaveConference(ctx context.Context, p *Pool, conf map[string]any, existingI
 	}
 	defer tx.Rollback(ctx) // no-op once committed
 
-	var (
-		res       *SaveConferenceResult
-		effective map[string]any
-	)
-	if existingID > 0 {
-		res, effective, err = updateConference(ctx, tx, conf, existingID)
-	} else {
-		res, effective, err = upsertConference(ctx, tx, conf)
+	if existingID == 0 {
+		if existingID, err = savedAt(ctx, tx, confStr(conf, "website"), confStr(conf, "date_start")); err != nil {
+			return nil, err
+		}
 	}
+	save := insertConference
+	if existingID > 0 {
+		save = func(ctx context.Context, tx DB, conf map[string]any) (*SaveConferenceResult, map[string]any, error) {
+			return updateConference(ctx, tx, conf, existingID)
+		}
+	}
+	res, effective, err := save(ctx, tx, conf)
 	if err != nil {
 		return nil, err
 	}
@@ -60,10 +64,11 @@ func SaveConference(ctx context.Context, p *Pool, conf map[string]any, existingI
 	return res, nil
 }
 
-// updateConference merges a fresh extraction into the conference row found by
-// edition identity (existingID). Only non-NULL new values overwrite, so a thin
-// re-extraction never erases stored detail, and a deadline never moves
-// back. Mirrors Python _update_conference otherwise.
+// updateConference merges a fresh extraction into a saved conference. Only values
+// that are there overwrite, so a thin re-extraction never erases stored detail.
+// A deadline never moves back: a second page still quoting the date from before an
+// extension must not undo it. Only the recheck, which reads the conference's own
+// page, may correct a deadline backwards.
 func updateConference(ctx context.Context, tx DB, conf map[string]any, existingID int) (*SaveConferenceResult, map[string]any, error) {
 	dlCols, dlVals := deadlineColumns(conf)
 	args := make([]any, 0, len(dlVals)+8)
@@ -77,8 +82,8 @@ func updateConference(ctx context.Context, tx DB, conf map[string]any, existingI
 			add(col, dlVals[i])
 			continue
 		}
-		// The later date wins, and the one it moved from is kept once, exactly as
-		// in the upsert (deadlineSetClause, deadlinePreviousSetClause).
+		// The later date wins. The one it moved from is kept once: a second
+		// extension does not overwrite the original date.
 		args = append(args, dlVals[i])
 		setParts = append(setParts,
 			fmt.Sprintf("%[1]s = GREATEST($%[2]d, %[1]s)", col, len(args)),
@@ -101,7 +106,7 @@ func updateConference(ctx context.Context, tx DB, conf map[string]any, existingI
 		}
 		return nil, nil, fmt.Errorf("merge conference %d: %w", existingID, err)
 	}
-	log.Printf("save_conference: merged duplicate edition into conference id=%d", existingID)
+	log.Printf("save_conference: updated conference id=%d", existingID)
 	return &SaveConferenceResult{Success: true, WasInserted: false, ConfID: confID},
 		scanDeadlines(targets[1:]), nil
 }

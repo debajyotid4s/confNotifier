@@ -25,6 +25,16 @@ func testPool(t *testing.T) *Pool {
 	return p
 }
 
+// saveTestConference saves a new conference and returns its number.
+func saveTestConference(t *testing.T, p *Pool, conf map[string]any) int {
+	t.Helper()
+	res, err := SaveConference(context.Background(), p, conf, 0)
+	if err != nil || !res.WasInserted {
+		t.Fatalf("save %v: %+v, %v", conf["title"], res, err)
+	}
+	return res.ConfID
+}
+
 func TestLoadConferenceIndex(t *testing.T) {
 	ctx := context.Background()
 	p := testPool(t)

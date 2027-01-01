@@ -19,7 +19,6 @@ func TestLoadVisitedYears(t *testing.T) {
 	})
 	for _, q := range []string{
 		"INSERT INTO seen_links (url, status, first_seen) VALUES ('" + announced + "', 'extracted', '2025-11-02')",
-		"INSERT INTO conferences (title, website, date_start) VALUES ('QPAIN 2026', '" + announced + "', '2026-04-10')",
 		"INSERT INTO seen_links (url, status, first_seen) VALUES ('" + junk + "', 'not_conference', '2026-03-01')",
 		"INSERT INTO seen_links (url, status, first_seen) VALUES ('" + open + "', 'pending', '2026-03-01')",
 	} {
@@ -27,6 +26,7 @@ func TestLoadVisitedYears(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	saveTestConference(t, p, map[string]any{"title": "QPAIN 2026", "website": announced, "date_start": "2026-04-10"})
 	got, err := LoadVisitedYears(ctx, p)
 	if err != nil {
 		t.Fatal(err)

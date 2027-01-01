@@ -157,7 +157,7 @@ cmd_verify() {
 
     section "Gate 5: backup -> restore roundtrip preserves rows"
     # Seed a little data so the roundtrip has something to compare.
-    psql_run "INSERT INTO conferences (title, website) VALUES ('Gate Conf','https://gate.example') ON CONFLICT DO NOTHING;" || true
+    psql_run "INSERT INTO conferences (id, code, title, website) VALUES (1,'gate:tba:1','Gate Conf','https://gate.example') ON CONFLICT DO NOTHING;" || true
     local dump="db_gate_$(date +%s).sql"
     # pg_dump's session-reset preamble emits `SET <guc>` lines for GUCs known to
     # the *client* version (e.g. transaction_timeout, added in PG17). The restore
