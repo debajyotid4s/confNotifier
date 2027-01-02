@@ -25,7 +25,7 @@ func numberedConference(t *testing.T, p *Pool, name string) map[string]any {
 func TestEveryConferenceGetsTheNextNumber(t *testing.T) {
 	ctx := context.Background()
 	p := testPool(t)
-	defer p.Close()
+	t.Cleanup(p.Close) // after the rows are removed
 	first := saveTestConference(t, p, numberedConference(t, p, "icnuma"))
 	if first < FirstConferenceNumber || first > 999999 {
 		t.Fatalf("number %d, want six digits from %d on", first, FirstConferenceNumber)
@@ -80,7 +80,7 @@ func TestEveryConferenceGetsTheNextNumber(t *testing.T) {
 
 func TestSavesAtTheSameTimeGetDifferentNumbers(t *testing.T) {
 	p := testPool(t)
-	defer p.Close()
+	t.Cleanup(p.Close) // after the rows are removed
 	const n = 20
 	confs := make([]map[string]any, n)
 	for i := range confs {
@@ -111,7 +111,7 @@ func TestSavesAtTheSameTimeGetDifferentNumbers(t *testing.T) {
 func TestTwoConferencesWithOneShortName(t *testing.T) {
 	ctx := context.Background()
 	p := testPool(t)
-	defer p.Close()
+	t.Cleanup(p.Close) // after the rows are removed
 	sust := numberedConference(t, p, "icps-sust")
 	sust["title"], sust["date_start"], sust["city"] = "International Conference of Physical Sciences (ICPS) 2026", "2026-12-10", "Sylhet"
 	nsu := numberedConference(t, p, "icps-nsu")

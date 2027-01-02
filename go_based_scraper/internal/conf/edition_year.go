@@ -3,6 +3,7 @@ package conf
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 )
@@ -12,6 +13,9 @@ import (
 //
 // Priority: explicit conference start date > earliest submission deadline >
 // year in the title > year in the URL. Returns 0 when nothing is known.
+//
+// A conference in January has its deadlines in the year before: when the title names
+// the year after the deadline, that is the edition.
 func EditionYear(title, website string, dateStart time.Time, deadlines []time.Time) int {
 	if !dateStart.IsZero() {
 		return dateStart.Year()
@@ -27,6 +31,9 @@ func EditionYear(title, website string, dateStart time.Time, deadlines []time.Ti
 	})
 	for _, d := range sorted {
 		if y := yearFromValue(d); y != 0 {
+			if named := YearsIn(title); slices.Contains(named, y+1) && !slices.Contains(named, y) {
+				return y + 1
+			}
 			return y
 		}
 	}

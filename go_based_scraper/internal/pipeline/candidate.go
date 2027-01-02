@@ -150,16 +150,15 @@ func (cp *CandidateProcessor) Process(ctx context.Context, raw string) (string, 
 		cp.logger.Printf("Conference already past: %s", url)
 		return url, PastConference
 	}
-	// Dedup by website / identity.
+	// Dedup by website and edition / identity.
 	reported := asString(result["website"])
-	existingID := cp.index.FindByIdentityArgs(
-		asString(result["title"]), asString(result["date_start"]), reported,
-		deadlineValues(conf.ExtractedDeadlines(result)),
-	)
-	if id := cp.index.FindByUrl(reported); id != 0 && rootYear == 0 {
-		cp.logger.Printf("Duplicate conference (website already saved): %s", url)
+	title, start := asString(result["title"]), asString(result["date_start"])
+	deadlines := deadlineValues(conf.ExtractedDeadlines(result))
+	if rootYear == 0 && cp.index.HasEdition(title, start, reported, deadlines) {
+		cp.logger.Printf("Duplicate conference (this edition is saved under its website): %s", url)
 		return url, DuplicateURL
 	}
+	existingID := cp.index.FindByIdentityArgs(title, start, reported, deadlines)
 	// Stored deadlines for validation.
 	stored := cp.storedDeadlines(ctx, reported, existingID)
 	verdict := conf.ValidateExtraction(result, stored, cp.now())

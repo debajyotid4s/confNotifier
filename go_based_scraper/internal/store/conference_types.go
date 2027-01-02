@@ -30,6 +30,7 @@ type edition struct {
 	shortName string
 	titleKey  string
 	year      int
+	website   string
 	host      string
 	start     time.Time // zero when unknown
 }
@@ -46,6 +47,7 @@ func newEdition(website, title, dateStart string, deadlines []any) edition {
 		shortName: conf.ShortName(title, website),
 		titleKey:  conf.TitleKey(title),
 		year:      conf.EditionYear(title, website, start, dls),
+		website:   conf.CanonicalURL(website),
 		host:      conf.SiteHost(website),
 		start:     start,
 	}
@@ -61,6 +63,18 @@ func (e edition) sameSite(o edition) bool { return e.host != "" && e.host == o.h
 
 func (e edition) closeTo(o edition) bool {
 	return !e.start.IsZero() && !o.start.IsZero() && e.start.Sub(o.start).Abs() <= maxDaysApart*24*time.Hour
+}
+
+// newEditionOf reports whether a page that names a saved conference's website is
+// about another edition of it: the page gives another year. A page without the
+// conference's date has to give a later year, since its deadline is often in the year
+// before the conference. Two editions without a date cannot both be saved under one
+// website.
+func (e edition) newEditionOf(saved edition) bool {
+	if e.start.IsZero() {
+		return !saved.start.IsZero() && e.year > saved.year
+	}
+	return saved.year != 0 && e.year != saved.year
 }
 
 // NewConferenceIndex creates an empty index.
@@ -98,6 +112,19 @@ func (ci *ConferenceIndex) FindByIdentityArgs(title, dateStart, website string, 
 		}
 	}
 	return 0
+}
+
+// HasEdition reports whether the conference on a page is saved under the website that
+// the page names. Without a year on the page it counts as saved: that is mostly a
+// subpage of the saved conference.
+func (ci *ConferenceIndex) HasEdition(title, dateStart, website string, deadlines []any) bool {
+	e := newEdition(website, title, dateStart, deadlines)
+	for _, saved := range ci.editions {
+		if e.website != "" && e.website == saved.website && !e.newEditionOf(saved) {
+			return true
+		}
+	}
+	return false
 }
 
 // Len returns how many conferences are in the dedup index.

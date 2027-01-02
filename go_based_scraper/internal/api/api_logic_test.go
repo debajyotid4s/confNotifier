@@ -330,7 +330,7 @@ func TestConferenceMappingNullFields(t *testing.T) {
 	}
 
 	// Non-null fields survive as strings.
-	full := []conferenceRow{{id: 2, title: "ACME", dateStart: "2027-05-01", abstractDeadline: "2027-01-01"}}
+	full := []conferenceRow{{id: 2, title: "ACME", dateStart: "2027-05-01", abstractDeadline: time.Now().AddDate(1, 0, 0).Format(time.DateOnly)}}
 	b3, _ := json.Marshal(conferenceListJSON(full, nil))
 	if !strings.Contains(string(b3), `"start_date":"2027-05-01"`) {
 		t.Errorf("non-null start_date lost: %s", b3)
